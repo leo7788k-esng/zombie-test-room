@@ -2,12 +2,33 @@
 <html lang="ko">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Greybox Survival Horror Prototype</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Greybox Survival Horror Prototype (Touch + PC)</title>
 <style>
-  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
-  html, body { width: 100%; height: 100%; overflow: hidden; background: #111; font-family: 'Segoe UI', system-ui, sans-serif; color: #e5e7eb; }
-  canvas { display: block; width: 100vw; height: 100vh; }
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #111;
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    color: #e5e7eb;
+    touch-action: none;
+    overscroll-behavior: none;
+  }
+  canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    touch-action: none;
+  }
 
   /* 중앙 크로스헤어 */
   #crosshair {
@@ -71,19 +92,20 @@
     background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(148,163,184,0.35);
     padding: 7px 14px; border-radius: 4px; font-size: 13px; color: #f8fafc;
     z-index: 25; opacity: 0; pointer-events: none; transition: opacity 0.2s;
+    text-align: center; max-width: 82vw;
   }
 
   /* Tab 토글형 생존 상태창 */
   #status-panel {
     position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
-    width: 390px; background: rgba(12, 15, 20, 0.92);
+    width: min(390px, 90vw); background: rgba(12, 15, 20, 0.92);
     border: 1px solid rgba(148, 163, 184, 0.35); border-radius: 8px;
     padding: 18px 20px; z-index: 40; display: none; pointer-events: none;
     box-shadow: 0 16px 40px rgba(0,0,0,0.65);
   }
   #status-panel h2 { font-size: 14px; letter-spacing: 0.1em; color: #94a3b8; margin-bottom: 12px; border-bottom: 1px solid #334155; padding-bottom: 6px; }
   .stat-row { display: flex; align-items: center; justify-content: space-between; margin: 7px 0; font-size: 13px; }
-  .bar-wrap { width: 170px; height: 8px; background: #1e293b; border-radius: 4px; overflow: hidden; margin: 0 10px; }
+  .bar-wrap { width: 150px; height: 8px; background: #1e293b; border-radius: 4px; overflow: hidden; margin: 0 10px; }
   .bar-fill { height: 100%; background: #38bdf8; transition: width 0.1s linear; }
   .stat-val { width: 64px; text-align: right; font-variant-numeric: tabular-nums; color: #f1f5f9; }
   .status-box { margin-top: 12px; padding: 10px; background: rgba(30, 41, 59, 0.7); border-radius: 6px; font-size: 12.5px; line-height: 1.55; }
@@ -93,12 +115,153 @@
 
   /* 시작 / 사망 오버레이 */
   #center-overlay {
-    position: fixed; inset: 0; background: rgba(0,0,0,0.68);
+    position: fixed; inset: 0; background: rgba(0,0,0,0.72);
     display: flex; flex-direction: column; align-items: center; justify-content: center;
-    z-index: 50; text-align: center; cursor: pointer;
+    z-index: 50; text-align: center; cursor: pointer; padding: 20px;
+    touch-action: none;
   }
-  #center-overlay h1 { font-size: 24px; margin-bottom: 10px; letter-spacing: 0.06em; }
-  #center-overlay p { font-size: 13.5px; color: #cbd5e1; line-height: 1.65; max-width: 520px; }
+  #center-overlay h1 { font-size: 22px; margin-bottom: 10px; letter-spacing: 0.06em; }
+  #center-overlay p { font-size: 13.5px; color: #cbd5e1; line-height: 1.65; max-width: 540px; }
+
+  /* =========================================================================
+     모바일 / 태블릿 터치 조작 레이어
+     ========================================================================= */
+  #touch-look-zone {
+    position: fixed;
+    top: 0;
+    right: 0;
+    width: 50vw;
+    height: 100vh;
+    z-index: 15;
+    touch-action: none;
+  }
+
+  .touch-ui-layer {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 35;
+    touch-action: none;
+  }
+
+  .t-btn {
+    pointer-events: auto;
+    touch-action: none;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    background: rgba(15, 23, 42, 0.48);
+    color: rgba(248, 250, 252, 0.92);
+    border-radius: 12px;
+    font-weight: 700;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+    transition: transform 0.06s ease, background 0.12s ease, border-color 0.12s ease;
+  }
+  .t-btn:active, .t-btn.pressed {
+    transform: scale(0.94);
+    background: rgba(56, 189, 248, 0.38);
+    border-color: rgba(125, 211, 252, 0.85);
+  }
+  .t-btn.active-toggle {
+    background: rgba(34, 197, 94, 0.35);
+    border-color: rgba(74, 222, 128, 0.85);
+  }
+  .t-btn small {
+    font-size: 10px;
+    font-weight: 600;
+    opacity: 0.75;
+    margin-top: 2px;
+  }
+
+  /* 상단 테스트용 버튼 */
+  #touch-top-bar {
+    position: fixed;
+    top: 14px;
+    right: 16px;
+    display: flex;
+    gap: 8px;
+    pointer-events: none;
+  }
+  .t-btn-top {
+    height: 36px;
+    padding: 0 12px;
+    font-size: 12px;
+    border-radius: 8px;
+    flex-direction: row;
+    gap: 4px;
+  }
+
+  /* 좌측 하단 WASD 이동 패드 */
+  #touch-dpad {
+    position: fixed;
+    left: 24px;
+    bottom: 24px;
+    display: grid;
+    grid-template-columns: repeat(3, 62px);
+    grid-template-rows: repeat(2, 62px);
+    gap: 8px;
+    pointer-events: none;
+  }
+  #btn-w { grid-column: 2; grid-row: 1; font-size: 18px; }
+  #btn-a { grid-column: 1; grid-row: 2; font-size: 18px; }
+  #btn-s { grid-column: 2; grid-row: 2; font-size: 18px; }
+  #btn-d { grid-column: 3; grid-row: 2; font-size: 18px; }
+  #btn-run { grid-column: 1; grid-row: 1; font-size: 12px; }
+
+  /* 우측 하단 액션 버튼 군 */
+  #touch-actions {
+    position: fixed;
+    right: 22px;
+    bottom: 24px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 10px;
+    pointer-events: none;
+  }
+  .action-row {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    pointer-events: none;
+  }
+  .t-btn-sub {
+    width: 68px;
+    height: 54px;
+    font-size: 13px;
+  }
+  #btn-fire {
+    width: 112px;
+    height: 92px;
+    border-radius: 18px;
+    font-size: 16px;
+    background: rgba(185, 28, 28, 0.56);
+    border-color: rgba(248, 113, 113, 0.72);
+  }
+  #btn-fire:active, #btn-fire.pressed {
+    background: rgba(239, 68, 68, 0.78);
+  }
+  #btn-melee {
+    width: 68px;
+    height: 68px;
+    border-radius: 14px;
+    font-size: 13px;
+  }
+
+  /* 물렸을 때 지혈대(T) 강조 펄스 */
+  @keyframes tqPulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.85); transform: scale(1); }
+    50% { box-shadow: 0 0 18px 6px rgba(239, 68, 68, 0.9); transform: scale(1.06); }
+  }
+  #btn-tourniquet.urgent {
+    background: rgba(220, 38, 38, 0.88);
+    border-color: #fde047;
+    color: #fff;
+    animation: tqPulse 0.85s infinite;
+  }
 </style>
 </head>
 <body>
@@ -108,10 +271,46 @@
 <div id="blood-flash"></div>
 <div id="crosshair"></div>
 
+<!-- 우측 화면 드래그 시점 회전 영역 -->
+<div id="touch-look-zone"></div>
+
+<!-- 태블릿/모바일 터치 조작 버튼 레이어 -->
+<div class="touch-ui-layer" id="touch-ui">
+  <!-- 상단 테스트 버튼 -->
+  <div id="touch-top-bar">
+    <button class="t-btn t-btn-top" id="btn-respawn" type="button">좀비 리스폰 (H)</button>
+    <button class="t-btn t-btn-top" id="btn-bite" type="button">강제 물림 (J)</button>
+    <button class="t-btn t-btn-top" id="btn-reset" type="button">초기화</button>
+  </div>
+
+  <!-- 좌측 하단 WASD 이동 패드 -->
+  <div id="touch-dpad">
+    <button class="t-btn" id="btn-run" type="button">달리기<small>Shift</small></button>
+    <button class="t-btn" id="btn-w" type="button">W</button>
+    <button class="t-btn" id="btn-a" type="button">A</button>
+    <button class="t-btn" id="btn-s" type="button">S</button>
+    <button class="t-btn" id="btn-d" type="button">D</button>
+  </div>
+
+  <!-- 우측 하단 액션 버튼 -->
+  <div id="touch-actions">
+    <div class="action-row">
+      <button class="t-btn t-btn-sub" id="btn-tab" type="button">상태창<small>Tab</small></button>
+      <button class="t-btn t-btn-sub" id="btn-mask" type="button">방독면<small>F</small></button>
+      <button class="t-btn t-btn-sub" id="btn-tourniquet" type="button">지혈대<small>T</small></button>
+    </div>
+    <div class="action-row">
+      <button class="t-btn t-btn-sub" id="btn-reload" type="button">재장전<small>R</small></button>
+      <button class="t-btn" id="btn-melee" type="button">근접<small>CQB</small></button>
+      <button class="t-btn" id="btn-fire" type="button">발사/타격<small>FIRE</small></button>
+    </div>
+  </div>
+</div>
+
 <div id="tourniquet-alert">
   <div class="title">교상 감지 — 전술 지혈대 프로토콜 (상처 5cm 상단 압박)</div>
   <div class="timer" id="tq-timer">20.0s</div>
-  <div class="hint">[T] 키를 눌러 20초 내 지혈대 적용</div>
+  <div class="hint">[T] 키 또는 [지혈대] 버튼을 눌러 20초 내 적용</div>
 </div>
 
 <div id="toast"></div>
@@ -131,9 +330,9 @@
 <div id="center-overlay">
   <h1 id="overlay-title">GREYBOX COMBAT &amp; INFECTION PROTOTYPE</h1>
   <p id="overlay-desc">
-    클릭하여 시작 (Pointer Lock)<br/>
-    WASD 이동 · Shift 달리기 · 좌클릭 사격 · 우클릭 근접 · F 방독면 · T 지혈대<br/>
-    Tab(누르는 동안) 상태창 · H 감염체 리스폰 · J 강제 교상 · R 재장전 (Shift+R 전체 초기화)
+    터치 또는 클릭하여 시작<br/>
+    [태블릿] 좌측 WASD 이동 · 우측 화면 드래그 시점 회전 · 우측 버튼 사격/지혈/방독면/상태창<br/>
+    [PC] WASD 이동 · 마우스 시점 · 좌/우클릭 사격/근접 · F 방독면 · T 지혈대 · Tab 상태창 · H/J/R
   </p>
 </div>
 
@@ -158,6 +357,7 @@
   function playTone(freq, dur, type = 'sawtooth', gainVal = 0.12, endFreq = 40) {
     try {
       if (!audioCtx) audioCtx = new AudioCtx();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
       const osc = audioCtx.createOscillator();
       const g = audioCtx.createGain();
       osc.type = type;
@@ -355,6 +555,26 @@
     }
   };
 
+  function toggleGasMask() {
+    player.gasMaskOn = !player.gasMaskOn;
+    document.getElementById('gasmask-overlay').classList.toggle('active', player.gasMaskOn);
+    document.getElementById('btn-mask').classList.toggle('active-toggle', player.gasMaskOn);
+    camera.fov = player.gasMaskOn ? 62 : 75;
+    camera.updateProjectionMatrix();
+    playTone(player.gasMaskOn ? 280 : 420, 0.14, 'sine', 0.12, player.gasMaskOn ? 160 : 240);
+    showToast(player.gasMaskOn ? 'MOPP-4 방독면 착용 (비말 차단 / 시야·스태미나 페널티)' : 'MOPP-4 방독면 해제');
+  }
+
+  function triggerReloadOrReset(forceReset = false) {
+    if (forceReset || player.infection.state === 'MUTATED' || player.ammo === player.maxAmmo) {
+      resetAllState();
+    } else if (player.reloadTimer <= 0) {
+      player.reloadTimer = 1.1;
+      playTone(300, 0.12, 'triangle', 0.1, 180);
+      showToast('재장전 중...');
+    }
+  }
+
   function resetAllState() {
     player.pos.set(0, EYE_HEIGHT, 6);
     player.yaw = 0;
@@ -379,6 +599,7 @@
       ruleDesc: '정상 (감염 징후 없음)'
     };
     document.getElementById('gasmask-overlay').classList.remove('active');
+    document.getElementById('btn-mask').classList.remove('active-toggle');
     document.getElementById('tourniquet-alert').style.display = 'none';
     camera.fov = 75;
     camera.updateProjectionMatrix();
@@ -445,14 +666,14 @@
       player.infection.mutationSecLeft = 180 + Math.random() * 1200;
       player.bpm = Math.min(185, player.bpm + 55);
       player.infection.ruleDesc = '열상 교상(뜯김) — 심박수 급상승 / 고속 변이 (3~5분~6시간)';
-      showToast((forced ? '[테스트] ' : '') + '열상 교상! 심박수 급상승 — 20초 내 [T] 지혈대 적용 필요');
+      showToast((forced ? '[테스트] ' : '') + '열상 교상! 심박수 급상승 — 20초 내 지혈대(T) 적용 필요');
     } else {
       // 단순 교상(물림): 잠복기 타이머 (실제 규칙 3시간~3일)
       player.infection.state = 'BITE_SIMPLE';
       player.infection.mutationSecLeft = (3 + Math.random() * 69) * 3600;
       player.bpm = Math.min(150, player.bpm + 20);
       player.infection.ruleDesc = '단순 교상(물림) — 잠복기 진행 (3시간~3일)';
-      showToast((forced ? '[테스트] ' : '') + '단순 교상! 20초 내 [T] 전술 지혈대 적용 필요');
+      showToast((forced ? '[테스트] ' : '') + '단순 교상! 20초 내 전술 지혈대(T) 적용 필요');
     }
   }
 
@@ -476,7 +697,7 @@
       if (player.reloadTimer > 0 || player.fireCooldown > 0) return;
       if (player.ammo <= 0) {
         playTone(220, 0.05, 'square', 0.08, 180);
-        showToast('탄약 없음 — [R] 키로 재장전');
+        showToast('탄약 없음 — [R] 또는 [재장전] 버튼');
         return;
       }
       player.ammo--;
@@ -531,22 +752,56 @@
   }
 
   // =========================================================================
-  // 7. 입력 처리 (Pointer Lock, 키보드, 마우스)
+  // 7. PC 입력 (Pointer Lock, 키보드, 마우스) + 터치 입력 레이어
   // =========================================================================
   const keys = {};
   let isLocked = false;
+  let gameActive = false;
+  let isTouchMode = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
   let tabHeld = false;
+  let tabToggled = false;
   const overlayEl = document.getElementById('center-overlay');
   const statusPanelEl = document.getElementById('status-panel');
 
-  overlayEl.addEventListener('click', () => {
+  function setStatusPanelVisible(visible) {
+    statusPanelEl.style.display = visible ? 'block' : 'none';
+    document.getElementById('btn-tab').classList.toggle('active-toggle', visible);
+  }
+
+  function startSession(fromTouch = false) {
+    if (fromTouch) isTouchMode = true;
     if (player.infection.state === 'MUTATED') resetAllState();
-    renderer.domElement.requestPointerLock();
+    gameActive = true;
+    overlayEl.style.display = 'none';
+
+    // 터치 기기가 아닐 때만 안전하게 Pointer Lock 시도
+    if (!isTouchMode && typeof renderer.domElement.requestPointerLock === 'function') {
+      try {
+        const res = renderer.domElement.requestPointerLock();
+        if (res && typeof res.catch === 'function') {
+          res.catch(() => { isTouchMode = true; });
+        }
+      } catch (_) {
+        isTouchMode = true;
+      }
+    }
+  }
+
+  overlayEl.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    startSession(true);
+  }, { passive: false });
+
+  overlayEl.addEventListener('click', () => {
+    startSession(false);
   });
 
   document.addEventListener('pointerlockchange', () => {
     isLocked = document.pointerLockElement === renderer.domElement;
-    overlayEl.style.display = isLocked ? 'none' : 'flex';
+    if (!isTouchMode) {
+      overlayEl.style.display = isLocked ? 'none' : 'flex';
+      if (!isLocked) gameActive = false;
+    }
   });
 
   document.addEventListener('mousemove', (e) => {
@@ -567,19 +822,14 @@
     if (code === 'Tab') {
       e.preventDefault();
       tabHeld = true;
-      statusPanelEl.style.display = 'block';
+      setStatusPanelVisible(true);
       return;
     }
     if (keys[code]) return;
     keys[code] = true;
 
     if (code === 'KeyF') {
-      player.gasMaskOn = !player.gasMaskOn;
-      document.getElementById('gasmask-overlay').classList.toggle('active', player.gasMaskOn);
-      camera.fov = player.gasMaskOn ? 62 : 75;
-      camera.updateProjectionMatrix();
-      playTone(player.gasMaskOn ? 280 : 420, 0.14, 'sine', 0.12, player.gasMaskOn ? 160 : 240);
-      showToast(player.gasMaskOn ? 'MOPP-4 방독면 착용 (비말 차단 / 시야·스태미나 페널티)' : 'MOPP-4 방독면 해제');
+      toggleGasMask();
     } else if (code === 'KeyT') {
       applyTourniquet();
     } else if (code === 'KeyH') {
@@ -587,13 +837,7 @@
     } else if (code === 'KeyJ') {
       triggerBite(true);
     } else if (code === 'KeyR') {
-      if (e.shiftKey || player.infection.state === 'MUTATED' || player.ammo === player.maxAmmo) {
-        resetAllState();
-      } else if (player.reloadTimer <= 0) {
-        player.reloadTimer = 1.1;
-        playTone(300, 0.12, 'triangle', 0.1, 180);
-        showToast('재장전 중...');
-      }
+      triggerReloadOrReset(e.shiftKey);
     }
   });
 
@@ -601,11 +845,122 @@
     if (e.code === 'Tab') {
       e.preventDefault();
       tabHeld = false;
-      statusPanelEl.style.display = 'none';
+      setStatusPanelVisible(tabToggled);
       return;
     }
     keys[e.code] = false;
   });
+
+  // --- 터치 1: 우측 화면 드래그 시점 회전 (멀티터치 대응) ---
+  const lookZone = document.getElementById('touch-look-zone');
+  let lookTouchId = null;
+  let lastLookX = 0;
+  let lastLookY = 0;
+
+  lookZone.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    isTouchMode = true;
+    if (!gameActive) startSession(true);
+    if (lookTouchId !== null) return;
+    const t = e.changedTouches[0];
+    lookTouchId = t.identifier;
+    lastLookX = t.clientX;
+    lastLookY = t.clientY;
+  }, { passive: false });
+
+  lookZone.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    if (lookTouchId === null) return;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const t = e.changedTouches[i];
+      if (t.identifier === lookTouchId) {
+        const dx = t.clientX - lastLookX;
+        const dy = t.clientY - lastLookY;
+        lastLookX = t.clientX;
+        lastLookY = t.clientY;
+        player.yaw -= dx * 0.0048;
+        player.pitch = Math.max(-1.45, Math.min(1.45, player.pitch - dy * 0.0042));
+        break;
+      }
+    }
+  }, { passive: false });
+
+  function endLookTouch(e) {
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      if (e.changedTouches[i].identifier === lookTouchId) {
+        lookTouchId = null;
+        break;
+      }
+    }
+  }
+  lookZone.addEventListener('touchend', endLookTouch, { passive: false });
+  lookZone.addEventListener('touchcancel', endLookTouch, { passive: false });
+
+  // --- 터치 2: 좌측 하단 WASD 이동 버튼 바인딩 ---
+  function bindHoldKeyButton(btnId, keyCode) {
+    const el = document.getElementById(btnId);
+    const press = (e) => {
+      e.preventDefault();
+      isTouchMode = true;
+      if (!gameActive) startSession(true);
+      keys[keyCode] = true;
+      el.classList.add('pressed');
+    };
+    const release = (e) => {
+      e.preventDefault();
+      keys[keyCode] = false;
+      el.classList.remove('pressed');
+    };
+    el.addEventListener('touchstart', press, { passive: false });
+    el.addEventListener('touchend', release, { passive: false });
+    el.addEventListener('touchcancel', release, { passive: false });
+    el.addEventListener('mousedown', press);
+    el.addEventListener('mouseup', release);
+    el.addEventListener('mouseleave', release);
+  }
+
+  bindHoldKeyButton('btn-w', 'KeyW');
+  bindHoldKeyButton('btn-a', 'KeyA');
+  bindHoldKeyButton('btn-s', 'KeyS');
+  bindHoldKeyButton('btn-d', 'KeyD');
+  bindHoldKeyButton('btn-run', 'ShiftLeft');
+
+  // --- 터치 3: 우측 액션 및 상단 테스트 버튼 바인딩 ---
+  function bindTapButton(btnId, handler) {
+    const el = document.getElementById(btnId);
+    let lastTouchTime = 0;
+    el.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      lastTouchTime = performance.now();
+      isTouchMode = true;
+      if (!gameActive && btnId !== 'btn-reset') startSession(true);
+      el.classList.add('pressed');
+      handler();
+    }, { passive: false });
+    el.addEventListener('touchend', (e) => {
+      e.preventDefault();
+      el.classList.remove('pressed');
+    }, { passive: false });
+    el.addEventListener('touchcancel', () => el.classList.remove('pressed'));
+    el.addEventListener('mousedown', (e) => {
+      if (performance.now() - lastTouchTime < 400) return;
+      e.preventDefault();
+      handler();
+    });
+  }
+
+  bindTapButton('btn-fire', () => fireWeapon(false));
+  bindTapButton('btn-melee', () => fireWeapon(true));
+  bindTapButton('btn-reload', () => triggerReloadOrReset(false));
+  bindTapButton('btn-tourniquet', () => applyTourniquet());
+  bindTapButton('btn-mask', () => toggleGasMask());
+  bindTapButton('btn-tab', () => {
+    tabToggled = !tabToggled;
+    setStatusPanelVisible(tabToggled || tabHeld);
+  });
+  bindTapButton('btn-respawn', () => respawnZombie());
+  bindTapButton('btn-bite', () => triggerBite(true));
+  bindTapButton('btn-reset', () => resetAllState());
 
   // =========================================================================
   // 8. 고정 타임스텝 물리·AI·생리·감염 업데이트
@@ -650,7 +1005,7 @@
       player.stamina = Math.min(100, player.stamina + (player.gasMaskOn ? 7 : 15) * dt);
     }
 
-    // 허기/갈증/더위/추위 변화 (테스트 확인용 완만한 속도)
+    // 허기/갈증/더위/추위 변화
     player.hunger = Math.max(0, player.hunger - 0.45 * dt);
     player.thirst = Math.max(0, player.thirst - (player.gasMaskOn ? 0.95 : 0.60) * dt);
     player.heat = Math.max(0, Math.min(100, player.heat + (player.gasMaskOn ? 0.9 : -0.3) * dt));
@@ -689,9 +1044,11 @@
       if (inf.mutationSecLeft <= 0) {
         inf.state = 'MUTATED';
         inf.ruleDesc = '변이 완료 — 생존 실패';
-        document.exitPointerLock();
+        gameActive = false;
+        try { if (document.pointerLockElement) document.exitPointerLock(); } catch (_) {}
         document.getElementById('overlay-title').textContent = '변이 완료 (INFECTION TERMINAL)';
-        document.getElementById('overlay-desc').textContent = '클릭하거나 R 키를 눌러 상태를 초기화하세요.';
+        document.getElementById('overlay-desc').textContent = '화면을 터치하거나 R 키를 눌러 상태를 초기화하세요.';
+        overlayEl.style.display = 'flex';
       }
     } else if (inf.state === 'AMPUTATION_PENDING') {
       inf.amputationSecLeft = Math.max(0, inf.amputationSecLeft - dt * SIM_TIME_SCALE);
@@ -733,7 +1090,7 @@
         }
         if (dist > BITE_RANGE - 0.15) {
           zombie.root.position.addScaledVector(toPlayer.normalize(), zSpeed * dt);
-        } else if (zombie.biteCooldown <= 0 && isLocked) {
+        } else if (zombie.biteCooldown <= 0 && (isLocked || gameActive)) {
           triggerBite(false);
           zombie.biteCooldown = 4.0;
         }
@@ -774,17 +1131,20 @@
     const blurAlpha = minVital < 40 ? Math.min(1, (40 - minVital) / 40) : 0;
     document.getElementById('vitals-blur').style.opacity = blurAlpha.toFixed(2);
 
-    // 20초 지혈대 긴급 알림
+    // 20초 지혈대 긴급 알림 및 터치 지혈대 버튼 강조 표시
     const tqEl = document.getElementById('tourniquet-alert');
+    const tqBtn = document.getElementById('btn-tourniquet');
     if (player.infection.tourniquetWindow > 0) {
       tqEl.style.display = 'block';
       document.getElementById('tq-timer').textContent = player.infection.tourniquetWindow.toFixed(1) + 's';
+      tqBtn.classList.add('urgent');
     } else {
       tqEl.style.display = 'none';
+      tqBtn.classList.remove('urgent');
     }
 
-    // Tab을 누르고 있을 때만 상태창 갱신
-    if (!tabHeld) return;
+    // 상태창이 열려 있을 때만 수치 갱신
+    if (!tabHeld && !tabToggled) return;
     document.getElementById('bar-hunger').style.width = player.hunger + '%';
     document.getElementById('val-hunger').textContent = Math.round(player.hunger) + '%';
     document.getElementById('bar-thirst').style.width = player.thirst + '%';
