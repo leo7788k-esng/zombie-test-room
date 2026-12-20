@@ -1,0 +1,846 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Greybox Survival Horror Prototype</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #111; font-family: 'Segoe UI', system-ui, sans-serif; color: #e5e7eb; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+
+  /* 중앙 크로스헤어 */
+  #crosshair {
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    width: 18px; height: 18px; pointer-events: none; z-index: 20;
+  }
+  #crosshair::before, #crosshair::after {
+    content: ''; position: absolute; background: rgba(255,255,255,0.85);
+    box-shadow: 0 0 2px #000;
+  }
+  #crosshair::before { left: 8px; top: 0; width: 2px; height: 18px; }
+  #crosshair::after { top: 8px; left: 0; height: 2px; width: 18px; }
+  #crosshair.hit-body::before, #crosshair.hit-body::after { background: #ffffff; transform: scale(1.25); }
+  #crosshair.hit-spine::before, #crosshair.hit-spine::after { background: #f59e0b; transform: scale(1.35); }
+  #crosshair.hit-head::before, #crosshair.hit-head::after { background: #ef4444; transform: scale(1.5); }
+
+  /* MOPP-4 방독면 시야 제한 오버레이 */
+  #gasmask-overlay {
+    position: fixed; inset: 0; pointer-events: none; z-index: 10; opacity: 0;
+    transition: opacity 0.2s ease;
+    background:
+      radial-gradient(ellipse 30% 42% at 33% 50%, rgba(16,28,22,0.06) 55%, rgba(0,0,0,0.96) 76%),
+      radial-gradient(ellipse 30% 42% at 67% 50%, rgba(16,28,22,0.06) 55%, rgba(0,0,0,0.96) 76%);
+    box-shadow: inset 0 0 140px 60px rgba(0,0,0,0.92);
+  }
+  #gasmask-overlay.active { opacity: 1; }
+
+  /* 허기/갈증 저하 시 테두리 흐림 피드백 */
+  #vitals-blur {
+    position: fixed; inset: 0; pointer-events: none; z-index: 8; opacity: 0;
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    mask-image: radial-gradient(circle at center, transparent 52%, black 100%);
+    -webkit-mask-image: radial-gradient(circle at center, transparent 52%, black 100%);
+    background: radial-gradient(circle at center, transparent 55%, rgba(20, 10, 10, 0.45) 100%);
+    transition: opacity 0.3s ease;
+  }
+
+  /* 혈액 비말/피격 플래시 */
+  #blood-flash {
+    position: fixed; inset: 0; pointer-events: none; z-index: 12; opacity: 0;
+    background: radial-gradient(circle at center, transparent 35%, rgba(165, 10, 10, 0.78) 100%);
+    transition: opacity 0.15s ease-out;
+  }
+
+  /* 20초 지혈대 긴급 프로토콜 카운트다운 */
+  #tourniquet-alert {
+    position: fixed; top: 14%; left: 50%; transform: translateX(-50%);
+    background: rgba(127, 29, 29, 0.92); border: 2px solid #f87171;
+    padding: 12px 22px; border-radius: 6px; text-align: center;
+    z-index: 30; display: none; pointer-events: none;
+    box-shadow: 0 0 24px rgba(239, 68, 68, 0.55);
+  }
+  #tourniquet-alert .title { font-size: 13px; letter-spacing: 0.08em; color: #fecaca; font-weight: 700; }
+  #tourniquet-alert .timer { font-size: 30px; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; }
+  #tourniquet-alert .hint { font-size: 13px; color: #fde047; margin-top: 2px; font-weight: 600; }
+
+  /* 짧은 시스템 피드백 토스트 (평소 숨김) */
+  #toast {
+    position: fixed; bottom: 12%; left: 50%; transform: translateX(-50%);
+    background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(148,163,184,0.35);
+    padding: 7px 14px; border-radius: 4px; font-size: 13px; color: #f8fafc;
+    z-index: 25; opacity: 0; pointer-events: none; transition: opacity 0.2s;
+  }
+
+  /* Tab 토글형 생존 상태창 */
+  #status-panel {
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    width: 390px; background: rgba(12, 15, 20, 0.92);
+    border: 1px solid rgba(148, 163, 184, 0.35); border-radius: 8px;
+    padding: 18px 20px; z-index: 40; display: none; pointer-events: none;
+    box-shadow: 0 16px 40px rgba(0,0,0,0.65);
+  }
+  #status-panel h2 { font-size: 14px; letter-spacing: 0.1em; color: #94a3b8; margin-bottom: 12px; border-bottom: 1px solid #334155; padding-bottom: 6px; }
+  .stat-row { display: flex; align-items: center; justify-content: space-between; margin: 7px 0; font-size: 13px; }
+  .bar-wrap { width: 170px; height: 8px; background: #1e293b; border-radius: 4px; overflow: hidden; margin: 0 10px; }
+  .bar-fill { height: 100%; background: #38bdf8; transition: width 0.1s linear; }
+  .stat-val { width: 64px; text-align: right; font-variant-numeric: tabular-nums; color: #f1f5f9; }
+  .status-box { margin-top: 12px; padding: 10px; background: rgba(30, 41, 59, 0.7); border-radius: 6px; font-size: 12.5px; line-height: 1.55; }
+  .danger { color: #f87171; font-weight: 700; }
+  .warn { color: #fbbf24; font-weight: 700; }
+  .ok { color: #4ade80; font-weight: 700; }
+
+  /* 시작 / 사망 오버레이 */
+  #center-overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.68);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    z-index: 50; text-align: center; cursor: pointer;
+  }
+  #center-overlay h1 { font-size: 24px; margin-bottom: 10px; letter-spacing: 0.06em; }
+  #center-overlay p { font-size: 13.5px; color: #cbd5e1; line-height: 1.65; max-width: 520px; }
+</style>
+</head>
+<body>
+
+<div id="vitals-blur"></div>
+<div id="gasmask-overlay"></div>
+<div id="blood-flash"></div>
+<div id="crosshair"></div>
+
+<div id="tourniquet-alert">
+  <div class="title">교상 감지 — 전술 지혈대 프로토콜 (상처 5cm 상단 압박)</div>
+  <div class="timer" id="tq-timer">20.0s</div>
+  <div class="hint">[T] 키를 눌러 20초 내 지혈대 적용</div>
+</div>
+
+<div id="toast"></div>
+
+<div id="status-panel">
+  <h2>SURVIVAL STATUS [TAB]</h2>
+  <div class="stat-row"><span>허기 (Hunger)</span><div class="bar-wrap"><div class="bar-fill" id="bar-hunger"></div></div><span class="stat-val" id="val-hunger">80%</span></div>
+  <div class="stat-row"><span>갈증 (Thirst)</span><div class="bar-wrap"><div class="bar-fill" id="bar-thirst"></div></div><span class="stat-val" id="val-thirst">75%</span></div>
+  <div class="stat-row"><span>더위 (Heat)</span><div class="bar-wrap"><div class="bar-fill" id="bar-heat" style="background:#f97316"></div></div><span class="stat-val" id="val-heat">35%</span></div>
+  <div class="stat-row"><span>추위 (Cold)</span><div class="bar-wrap"><div class="bar-fill" id="bar-cold" style="background:#60a5fa"></div></div><span class="stat-val" id="val-cold">20%</span></div>
+  <div class="stat-row"><span>스태미나</span><div class="bar-wrap"><div class="bar-fill" id="bar-stamina" style="background:#a3e635"></div></div><span class="stat-val" id="val-stamina">100%</span></div>
+  <div class="stat-row"><span>심박수 (BPM)</span><span class="stat-val" id="val-bpm" style="width:auto">72 BPM</span></div>
+  <div class="stat-row"><span>무장 / 방독면</span><span class="stat-val" id="val-gear" style="width:auto">12/12 | MOPP-4 OFF</span></div>
+  <div class="status-box" id="val-infection"></div>
+</div>
+
+<div id="center-overlay">
+  <h1 id="overlay-title">GREYBOX COMBAT &amp; INFECTION PROTOTYPE</h1>
+  <p id="overlay-desc">
+    클릭하여 시작 (Pointer Lock)<br/>
+    WASD 이동 · Shift 달리기 · 좌클릭 사격 · 우클릭 근접 · F 방독면 · T 지혈대<br/>
+    Tab(누르는 동안) 상태창 · H 감염체 리스폰 · J 강제 교상 · R 재장전 (Shift+R 전체 초기화)
+  </p>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(() => {
+  // =========================================================================
+  // 1. 핵심 물리·규칙 상수 및 고정 타임스텝 설정
+  // =========================================================================
+  const FIXED_DT = 1 / 60;
+  const ROOM_HALF = 10.5;
+  const EYE_HEIGHT = 1.68;
+  const CQB_SPLASH_DIST = 3.2;     // 근접전 비말 노출 거리 (m)
+  const BITE_RANGE = 1.55;         // 감염체 교상 사거리 (m)
+  const SIM_TIME_SCALE = 120;      // 변이 타이머 시뮬레이션 가속 배율 (1초 = 게임내 2분)
+
+  // =========================================================================
+  // 2. 프로시저럴 Web Audio SFX (외부 에셋 없음)
+  // =========================================================================
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  let audioCtx = null;
+  function playTone(freq, dur, type = 'sawtooth', gainVal = 0.12, endFreq = 40) {
+    try {
+      if (!audioCtx) audioCtx = new AudioCtx();
+      const osc = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), audioCtx.currentTime + dur);
+      g.gain.setValueAtTime(gainVal, audioCtx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+      osc.connect(g); g.connect(audioCtx.destination);
+      osc.start(); osc.stop(audioCtx.currentTime + dur);
+    } catch (_) {}
+  }
+
+  // =========================================================================
+  // 3. Three.js 씬, 카메라, 회색 테스트 방(Greybox Test Room) 생성
+  // =========================================================================
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x2a2d34);
+  scene.fog = new THREE.Fog(0x2a2d34, 14, 30);
+
+  const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.08, 60);
+  camera.rotation.order = 'YXZ';
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  document.body.appendChild(renderer.domElement);
+
+  scene.add(new THREE.HemisphereLight(0xdbeafe, 0x334155, 0.85));
+  const dirLight = new THREE.DirectionalLight(0xffffff, 0.75);
+  dirLight.position.set(5, 9, 4);
+  scene.add(dirLight);
+
+  function makeGridTexture(bg, line) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, 256, 256);
+    ctx.strokeStyle = line; ctx.lineWidth = 2;
+    ctx.strokeRect(0, 0, 256, 256);
+    ctx.beginPath();
+    ctx.moveTo(128, 0); ctx.lineTo(128, 256);
+    ctx.moveTo(0, 128); ctx.lineTo(256, 128);
+    ctx.stroke();
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(11, 11);
+    return tex;
+  }
+
+  const roomSize = ROOM_HALF * 2;
+  const roomHeight = 6;
+  const floorMat = new THREE.MeshStandardMaterial({ map: makeGridTexture('#52565e', '#3d4149'), roughness: 0.9 });
+  const wallMat = new THREE.MeshStandardMaterial({ map: makeGridTexture('#6b707a', '#555a64'), roughness: 0.85 });
+  const ceilMat = new THREE.MeshStandardMaterial({ color: 0x3f434a, roughness: 0.95 });
+
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(roomSize, roomSize), floorMat);
+  floor.rotation.x = -Math.PI / 2;
+  scene.add(floor);
+
+  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(roomSize, roomSize), ceilMat);
+  ceiling.rotation.x = Math.PI / 2;
+  ceiling.position.y = roomHeight;
+  scene.add(ceiling);
+
+  const wallGeo = new THREE.PlaneGeometry(roomSize, roomHeight);
+  [
+    [0, roomHeight / 2, -ROOM_HALF, 0],
+    [0, roomHeight / 2, ROOM_HALF, Math.PI],
+    [-ROOM_HALF, roomHeight / 2, 0, Math.PI / 2],
+    [ROOM_HALF, roomHeight / 2, 0, -Math.PI / 2]
+  ].forEach(([x, y, z, ry]) => {
+    const w = new THREE.Mesh(wallGeo, wallMat);
+    w.position.set(x, y, z);
+    w.rotation.y = ry;
+    scene.add(w);
+  });
+
+  // 1인칭 무기 뷰모델
+  const weaponGroup = new THREE.Group();
+  const gunBody = new THREE.Mesh(
+    new THREE.BoxGeometry(0.08, 0.11, 0.36),
+    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.4 })
+  );
+  gunBody.position.set(0.24, -0.22, -0.42);
+  weaponGroup.add(gunBody);
+  camera.add(weaponGroup);
+  scene.add(camera);
+
+  // =========================================================================
+  // 4. 감염체(좀비) 1마리 — 부위별 3중 히트박스(HEAD / SPINE / BODY)
+  // =========================================================================
+  const zombieHitboxes = [];
+  const zombie = {
+    root: new THREE.Group(),
+    rig: new THREE.Group(),
+    headMesh: null,
+    spineMesh: null,
+    torsoMesh: null,
+    state: 'CHASE',      // CHASE | STAGGERED | CRAWLING | DEAD
+    paralyzed: false,
+    staggerTimer: 0,
+    knockbackVel: new THREE.Vector3(),
+    biteCooldown: 0,
+    flashTimer: 0
+  };
+  zombie.root.add(zombie.rig);
+  scene.add(zombie.root);
+
+  function buildZombie() {
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x5c6b57, roughness: 0.8 });
+    const headMat = new THREE.MeshStandardMaterial({ color: 0x7c8a72, roughness: 0.75 });
+    const spineMat = new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.5 });
+
+    const addPart = (geo, mat, pos, hitboxType) => {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(pos[0], pos[1], pos[2]);
+      m.userData.hitbox = hitboxType;
+      zombie.rig.add(m);
+      zombieHitboxes.push(m);
+      return m;
+    };
+
+    // 몸통/팔다리 (BODY: 초고속 지혈로 출혈 데미지 0, 경직만 발생)
+    zombie.torsoMesh = addPart(new THREE.BoxGeometry(0.52, 0.76, 0.28), bodyMat, [0, 1.18, 0], 'BODY');
+    addPart(new THREE.BoxGeometry(0.18, 0.68, 0.18), bodyMat, [-0.36, 1.16, 0.08], 'BODY');
+    addPart(new THREE.BoxGeometry(0.18, 0.68, 0.18), bodyMat, [0.36, 1.16, 0.08], 'BODY');
+    addPart(new THREE.BoxGeometry(0.20, 0.78, 0.20), bodyMat, [-0.14, 0.40, 0], 'BODY');
+    addPart(new THREE.BoxGeometry(0.20, 0.78, 0.20), bodyMat, [0.14, 0.40, 0], 'BODY');
+
+    // 등/척수 (SPINE: 하반신 마비 -> 기어오는 상태 전환)
+    zombie.spineMesh = addPart(new THREE.BoxGeometry(0.18, 0.64, 0.14), spineMat, [0, 1.22, -0.17], 'SPINE');
+
+    // 머리 (HEAD: 뇌 파괴 -> 즉시 무력화)
+    zombie.headMesh = addPart(new THREE.BoxGeometry(0.32, 0.34, 0.32), headMat, [0, 1.75, 0.02], 'HEAD');
+  }
+  buildZombie();
+
+  function respawnZombie() {
+    zombie.state = 'CHASE';
+    zombie.paralyzed = false;
+    zombie.staggerTimer = 0;
+    zombie.biteCooldown = 0.8;
+    zombie.knockbackVel.set(0, 0, 0);
+    zombie.root.position.set(0, 0, -5.5);
+    zombie.rig.position.set(0, 0, 0);
+    zombie.rig.rotation.set(0, 0, 0);
+    zombie.headMesh.visible = true;
+    showToast('감염체 리스폰 완료 (머리: 즉사 / 척수: 마비 / 몸통: 초고속 지혈·경직)');
+  }
+
+  // 혈액 비말 파티클 풀
+  const particles = [];
+  const pGeo = new THREE.BoxGeometry(0.05, 0.05, 0.05);
+  const pMat = new THREE.MeshBasicMaterial({ color: 0x991b1b });
+  function spawnBloodBurst(pos, dirToPlayer, count = 18) {
+    for (let i = 0; i < count; i++) {
+      const m = new THREE.Mesh(pGeo, pMat);
+      m.position.copy(pos);
+      const v = new THREE.Vector3(
+        (Math.random() - 0.5) * 3.5 + dirToPlayer.x * 2.2,
+        Math.random() * 2.6 + 0.5,
+        (Math.random() - 0.5) * 3.5 + dirToPlayer.z * 2.2
+      );
+      scene.add(m);
+      particles.push({ mesh: m, vel: v, life: 0.75 + Math.random() * 0.4 });
+    }
+  }
+
+  // =========================================================================
+  // 5. 플레이어 상태, 생리 지표, 방독면 및 교상/지혈 프로토콜 상태
+  // =========================================================================
+  const player = {
+    pos: new THREE.Vector3(0, EYE_HEIGHT, 6),
+    yaw: 0,
+    pitch: 0,
+    ammo: 12,
+    maxAmmo: 12,
+    reloadTimer: 0,
+    fireCooldown: 0,
+    recoil: 0,
+    gasMaskOn: false,
+    hunger: 80,
+    thirst: 75,
+    heat: 35,
+    cold: 20,
+    stamina: 100,
+    bpm: 72,
+    infection: {
+      state: 'NONE',          // NONE | DROPLET_INCUBATION | BITE_SIMPLE | BITE_LACERATION | AMPUTATION_PENDING | MUTATED
+      tourniquetWindow: 0,    // 20초 지혈대 카운트다운
+      tourniquetApplied: false,
+      mutationSecLeft: 0,     // 시뮬레이션 잔여 변이 시간(실제 초 기준)
+      amputationSecLeft: 0,   // 2시간 절단 대기 잔여 시간(실제 초 기준)
+      ruleDesc: '정상 (감염 징후 없음)'
+    }
+  };
+
+  function resetAllState() {
+    player.pos.set(0, EYE_HEIGHT, 6);
+    player.yaw = 0;
+    player.pitch = 0;
+    player.ammo = player.maxAmmo;
+    player.reloadTimer = 0;
+    player.fireCooldown = 0;
+    player.recoil = 0;
+    player.gasMaskOn = false;
+    player.hunger = 80;
+    player.thirst = 75;
+    player.heat = 35;
+    player.cold = 20;
+    player.stamina = 100;
+    player.bpm = 72;
+    player.infection = {
+      state: 'NONE',
+      tourniquetWindow: 0,
+      tourniquetApplied: false,
+      mutationSecLeft: 0,
+      amputationSecLeft: 0,
+      ruleDesc: '정상 (감염 징후 없음)'
+    };
+    document.getElementById('gasmask-overlay').classList.remove('active');
+    document.getElementById('tourniquet-alert').style.display = 'none';
+    camera.fov = 75;
+    camera.updateProjectionMatrix();
+    respawnZombie();
+    showToast('전체 상태 초기화 완료');
+  }
+
+  // =========================================================================
+  // 6. 전투 판정, 비말 노출, 교상 및 20초 지혈대 규칙
+  // =========================================================================
+  const raycaster = new THREE.Raycaster();
+  const crosshairEl = document.getElementById('crosshair');
+  let toastTimer = 0;
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.style.opacity = '1';
+    toastTimer = 2.6;
+  }
+
+  function flashBlood(intensity = 0.75) {
+    const el = document.getElementById('blood-flash');
+    el.style.opacity = String(intensity);
+    setTimeout(() => { el.style.opacity = '0'; }, 180);
+  }
+
+  function flashCrosshair(cls) {
+    crosshairEl.className = cls;
+    setTimeout(() => { crosshairEl.className = ''; }, 130);
+  }
+
+  // 근접전(CQB) 비말 노출 판정
+  function checkCQBDropletExposure(hitPoint) {
+    const dist = player.pos.distanceTo(hitPoint);
+    if (dist > CQB_SPLASH_DIST) return;
+    flashBlood(0.65);
+    if (player.gasMaskOn) {
+      showToast('근접 혈액 비말 발생 — MOPP-4 방독면으로 감염 차단됨');
+      return;
+    }
+    if (player.infection.state === 'NONE') {
+      player.infection.state = 'DROPLET_INCUBATION';
+      player.infection.mutationSecLeft = (3 + Math.random() * 12) * 3600; // 3~15시간 잠복
+      player.infection.ruleDesc = '비말 점막 노출 (잠복기 진행 중)';
+      showToast('경고: 방독면 미착용 근접 비말 노출! 감염 잠복기 시작');
+    } else {
+      showToast('경고: 방독면 미착용 상태 근접 체액 노출');
+    }
+  }
+
+  // 교상(단순 교상 vs 열상 교상) 및 20초 지혈대 타이머 시작
+  function triggerBite(forced = false) {
+    if (player.infection.state === 'MUTATED') return;
+    playTone(110, 0.25, 'sawtooth', 0.22, 45);
+    flashBlood(0.95);
+
+    const isLaceration = Math.random() < 0.45;
+    player.infection.tourniquetWindow = 20.0;
+    player.infection.tourniquetApplied = false;
+
+    if (isLaceration) {
+      // 열상 교상(뜯김): 심박수 급상승 + 빠른 변이 (실제 규칙 3분~6시간)
+      player.infection.state = 'BITE_LACERATION';
+      player.infection.mutationSecLeft = 180 + Math.random() * 1200;
+      player.bpm = Math.min(185, player.bpm + 55);
+      player.infection.ruleDesc = '열상 교상(뜯김) — 심박수 급상승 / 고속 변이 (3~5분~6시간)';
+      showToast((forced ? '[테스트] ' : '') + '열상 교상! 심박수 급상승 — 20초 내 [T] 지혈대 적용 필요');
+    } else {
+      // 단순 교상(물림): 잠복기 타이머 (실제 규칙 3시간~3일)
+      player.infection.state = 'BITE_SIMPLE';
+      player.infection.mutationSecLeft = (3 + Math.random() * 69) * 3600;
+      player.bpm = Math.min(150, player.bpm + 20);
+      player.infection.ruleDesc = '단순 교상(물림) — 잠복기 진행 (3시간~3일)';
+      showToast((forced ? '[테스트] ' : '') + '단순 교상! 20초 내 [T] 전술 지혈대 적용 필요');
+    }
+  }
+
+  function applyTourniquet() {
+    if (player.infection.tourniquetWindow <= 0) {
+      showToast('지혈대 적용 가능 시간(교상 후 20초 이내)이 아닙니다.');
+      return;
+    }
+    player.infection.tourniquetWindow = 0;
+    player.infection.tourniquetApplied = true;
+    player.infection.state = 'AMPUTATION_PENDING';
+    player.infection.amputationSecLeft = 2 * 3600; // 2시간 이내 절단 대기
+    player.infection.ruleDesc = '지혈대 적용 완료(상처 5cm 상단) — 전신 확산 정지 / 2시간 이내 절단 대기';
+    playTone(520, 0.12, 'triangle', 0.14, 720);
+    showToast('전술 지혈대 적용 성공! 전신 확산 정지 → 2시간 이내 절단 대기');
+  }
+
+  function fireWeapon(isMelee = false) {
+    if (player.infection.state === 'MUTATED') return;
+    if (!isMelee) {
+      if (player.reloadTimer > 0 || player.fireCooldown > 0) return;
+      if (player.ammo <= 0) {
+        playTone(220, 0.05, 'square', 0.08, 180);
+        showToast('탄약 없음 — [R] 키로 재장전');
+        return;
+      }
+      player.ammo--;
+      player.fireCooldown = 0.24;
+      player.recoil = 0.12;
+      playTone(170, 0.11, 'sawtooth', 0.18, 35);
+    } else {
+      if (player.fireCooldown > 0) return;
+      player.fireCooldown = 0.45;
+      player.recoil = 0.18;
+      playTone(95, 0.14, 'triangle', 0.16, 40);
+    }
+
+    raycaster.setFromCamera({ x: 0, y: 0 }, camera);
+    raycaster.far = isMelee ? 2.4 : 40;
+    const hits = raycaster.intersectObjects(zombieHitboxes, false);
+    if (!hits.length || zombie.state === 'DEAD') return;
+
+    const hit = hits[0];
+    const part = hit.object.userData.hitbox;
+    const dirToPlayer = new THREE.Vector3().subVectors(player.pos, hit.point).normalize();
+    spawnBloodBurst(hit.point, dirToPlayer, part === 'HEAD' ? 28 : 14);
+    checkCQBDropletExposure(hit.point);
+
+    if (part === 'HEAD') {
+      // 머리 피격: 뇌 파괴로 즉시 사살
+      zombie.state = 'DEAD';
+      zombie.headMesh.visible = false;
+      zombie.rig.rotation.x = -Math.PI / 2;
+      zombie.rig.position.y = 0.2;
+      flashCrosshair('hit-head');
+      playTone(340, 0.16, 'square', 0.18, 60);
+      showToast('HEADSHOT — 뇌 파괴 판정, 즉시 무력화');
+    } else if (part === 'SPINE') {
+      // 등/척수 피격: 하반신 마비 -> 기어오는 상태
+      zombie.paralyzed = true;
+      zombie.state = 'CRAWLING';
+      zombie.staggerTimer = 0.5;
+      flashCrosshair('hit-spine');
+      playTone(260, 0.18, 'sawtooth', 0.16, 90);
+      showToast('SPINE HIT — 척수 손상, 하반신 마비 (포복 이동)');
+    } else {
+      // 몸통/팔다리 피격: 초고속 지혈로 출혈 데미지 0, 1~2초 운동에너지 경직/밀림만 발생
+      zombie.state = 'STAGGERED';
+      zombie.staggerTimer = 1.2 + Math.random() * 0.7;
+      const pushDir = new THREE.Vector3().subVectors(zombie.root.position, player.pos).setY(0).normalize();
+      zombie.knockbackVel.copy(pushDir.multiplyScalar(isMelee ? 5.5 : 4.2));
+      zombie.flashTimer = 0.25;
+      flashCrosshair('hit-body');
+      showToast('BODY HIT — 초고속 지혈(출혈 피해 0), 운동에너지 경직만 발생');
+    }
+  }
+
+  // =========================================================================
+  // 7. 입력 처리 (Pointer Lock, 키보드, 마우스)
+  // =========================================================================
+  const keys = {};
+  let isLocked = false;
+  let tabHeld = false;
+  const overlayEl = document.getElementById('center-overlay');
+  const statusPanelEl = document.getElementById('status-panel');
+
+  overlayEl.addEventListener('click', () => {
+    if (player.infection.state === 'MUTATED') resetAllState();
+    renderer.domElement.requestPointerLock();
+  });
+
+  document.addEventListener('pointerlockchange', () => {
+    isLocked = document.pointerLockElement === renderer.domElement;
+    overlayEl.style.display = isLocked ? 'none' : 'flex';
+  });
+
+  document.addEventListener('mousemove', (e) => {
+    if (!isLocked) return;
+    player.yaw -= e.movementX * 0.0022;
+    player.pitch = Math.max(-1.45, Math.min(1.45, player.pitch - e.movementY * 0.0022));
+  });
+
+  document.addEventListener('mousedown', (e) => {
+    if (!isLocked) return;
+    if (e.button === 0) fireWeapon(false);
+    if (e.button === 2) fireWeapon(true);
+  });
+  document.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  document.addEventListener('keydown', (e) => {
+    const code = e.code;
+    if (code === 'Tab') {
+      e.preventDefault();
+      tabHeld = true;
+      statusPanelEl.style.display = 'block';
+      return;
+    }
+    if (keys[code]) return;
+    keys[code] = true;
+
+    if (code === 'KeyF') {
+      player.gasMaskOn = !player.gasMaskOn;
+      document.getElementById('gasmask-overlay').classList.toggle('active', player.gasMaskOn);
+      camera.fov = player.gasMaskOn ? 62 : 75;
+      camera.updateProjectionMatrix();
+      playTone(player.gasMaskOn ? 280 : 420, 0.14, 'sine', 0.12, player.gasMaskOn ? 160 : 240);
+      showToast(player.gasMaskOn ? 'MOPP-4 방독면 착용 (비말 차단 / 시야·스태미나 페널티)' : 'MOPP-4 방독면 해제');
+    } else if (code === 'KeyT') {
+      applyTourniquet();
+    } else if (code === 'KeyH') {
+      respawnZombie();
+    } else if (code === 'KeyJ') {
+      triggerBite(true);
+    } else if (code === 'KeyR') {
+      if (e.shiftKey || player.infection.state === 'MUTATED' || player.ammo === player.maxAmmo) {
+        resetAllState();
+      } else if (player.reloadTimer <= 0) {
+        player.reloadTimer = 1.1;
+        playTone(300, 0.12, 'triangle', 0.1, 180);
+        showToast('재장전 중...');
+      }
+    }
+  });
+
+  document.addEventListener('keyup', (e) => {
+    if (e.code === 'Tab') {
+      e.preventDefault();
+      tabHeld = false;
+      statusPanelEl.style.display = 'none';
+      return;
+    }
+    keys[e.code] = false;
+  });
+
+  // =========================================================================
+  // 8. 고정 타임스텝 물리·AI·생리·감염 업데이트
+  // =========================================================================
+  function fixedUpdate(dt) {
+    // 토스트 타이머
+    if (toastTimer > 0) {
+      toastTimer -= dt;
+      if (toastTimer <= 0) document.getElementById('toast').style.opacity = '0';
+    }
+
+    if (player.infection.state === 'MUTATED') return;
+
+    // 1) 플레이어 이동 및 스태미나/생리 지표
+    const move = new THREE.Vector3();
+    const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+    const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
+    if (keys['KeyW']) move.add(forward);
+    if (keys['KeyS']) move.sub(forward);
+    if (keys['KeyD']) move.add(right);
+    if (keys['KeyA']) move.sub(right);
+
+    const moving = move.lengthSq() > 0;
+    const sprinting = moving && keys['ShiftLeft'] && player.stamina > 5;
+    const maskSpeedMul = player.gasMaskOn ? 0.82 : 1.0;
+    const speed = (sprinting ? 5.6 : 3.4) * maskSpeedMul;
+
+    if (moving) {
+      move.normalize().multiplyScalar(speed * dt);
+      player.pos.add(move);
+      const limit = ROOM_HALF - 0.55;
+      player.pos.x = Math.max(-limit, Math.min(limit, player.pos.x));
+      player.pos.z = Math.max(-limit, Math.min(limit, player.pos.z));
+    }
+
+    const maskDrainMul = player.gasMaskOn ? 2.1 : 1.0;
+    if (sprinting) {
+      player.stamina = Math.max(0, player.stamina - 22 * maskDrainMul * dt);
+    } else if (moving && player.gasMaskOn) {
+      player.stamina = Math.max(0, player.stamina - 5.5 * dt);
+    } else {
+      player.stamina = Math.min(100, player.stamina + (player.gasMaskOn ? 7 : 15) * dt);
+    }
+
+    // 허기/갈증/더위/추위 변화 (테스트 확인용 완만한 속도)
+    player.hunger = Math.max(0, player.hunger - 0.45 * dt);
+    player.thirst = Math.max(0, player.thirst - (player.gasMaskOn ? 0.95 : 0.60) * dt);
+    player.heat = Math.max(0, Math.min(100, player.heat + (player.gasMaskOn ? 0.9 : -0.3) * dt));
+    player.cold = Math.max(0, Math.min(100, player.cold + (player.gasMaskOn ? -0.4 : 0.15) * dt));
+
+    const targetBpm = 70
+      + (sprinting ? 32 : moving ? 12 : 0)
+      + (player.gasMaskOn ? 14 : 0)
+      + (player.infection.state === 'BITE_LACERATION' ? 58 : 0)
+      + (player.infection.state === 'BITE_SIMPLE' ? 18 : 0);
+    player.bpm += (targetBpm - player.bpm) * Math.min(1, dt * 2.5);
+
+    // 무기 쿨다운 & 재장전
+    if (player.fireCooldown > 0) player.fireCooldown -= dt;
+    if (player.recoil > 0) player.recoil = Math.max(0, player.recoil - dt * 0.9);
+    if (player.reloadTimer > 0) {
+      player.reloadTimer -= dt;
+      if (player.reloadTimer <= 0) {
+        player.ammo = player.maxAmmo;
+        showToast('재장전 완료 (12/12)');
+      }
+    }
+
+    // 2) 교상 20초 지혈대 타이머 및 변이 타이머
+    const inf = player.infection;
+    if (inf.tourniquetWindow > 0) {
+      inf.tourniquetWindow = Math.max(0, inf.tourniquetWindow - dt);
+      if (inf.tourniquetWindow === 0 && !inf.tourniquetApplied) {
+        showToast('20초 지혈 실패 — 전신 확산 확정, 변이 타이머 진행 중!');
+      }
+    }
+
+    if (inf.state === 'BITE_SIMPLE' || inf.state === 'BITE_LACERATION' || inf.state === 'DROPLET_INCUBATION') {
+      const heartFactor = inf.state === 'BITE_LACERATION' ? (player.bpm / 75) : 1.0;
+      inf.mutationSecLeft = Math.max(0, inf.mutationSecLeft - dt * SIM_TIME_SCALE * heartFactor);
+      if (inf.mutationSecLeft <= 0) {
+        inf.state = 'MUTATED';
+        inf.ruleDesc = '변이 완료 — 생존 실패';
+        document.exitPointerLock();
+        document.getElementById('overlay-title').textContent = '변이 완료 (INFECTION TERMINAL)';
+        document.getElementById('overlay-desc').textContent = '클릭하거나 R 키를 눌러 상태를 초기화하세요.';
+      }
+    } else if (inf.state === 'AMPUTATION_PENDING') {
+      inf.amputationSecLeft = Math.max(0, inf.amputationSecLeft - dt * SIM_TIME_SCALE);
+      if (inf.amputationSecLeft <= 0) {
+        inf.state = 'BITE_LACERATION';
+        inf.mutationSecLeft = 300;
+        inf.ruleDesc = '2시간 절단 시한 초과 — 변이 재개';
+      }
+    }
+
+    // 3) 감염체 FSM 및 물리 이동
+    if (zombie.biteCooldown > 0) zombie.biteCooldown -= dt;
+    if (zombie.flashTimer > 0) {
+      zombie.flashTimer -= dt;
+      zombie.torsoMesh.material.emissive.setHex(zombie.flashTimer > 0 ? 0x553311 : 0x000000);
+    }
+
+    if (zombie.state !== 'DEAD') {
+      const toPlayer = new THREE.Vector3().subVectors(player.pos, zombie.root.position).setY(0);
+      const dist = toPlayer.length();
+
+      if (zombie.state === 'STAGGERED') {
+        zombie.staggerTimer -= dt;
+        zombie.root.position.addScaledVector(zombie.knockbackVel, dt);
+        zombie.knockbackVel.multiplyScalar(0.86);
+        zombie.rig.rotation.x = zombie.paralyzed ? 1.35 : -0.28;
+        if (zombie.staggerTimer <= 0) {
+          zombie.state = zombie.paralyzed ? 'CRAWLING' : 'CHASE';
+          zombie.rig.rotation.x = zombie.paralyzed ? 1.35 : 0;
+        }
+      } else {
+        // CHASE 또는 CRAWLING
+        const zSpeed = zombie.state === 'CRAWLING' ? 0.65 : 2.55;
+        zombie.rig.rotation.x = zombie.state === 'CRAWLING' ? 1.38 : 0;
+        zombie.rig.position.y = zombie.state === 'CRAWLING' ? 0.28 : 0;
+
+        if (dist > 0.01) {
+          zombie.root.rotation.y = Math.atan2(toPlayer.x, toPlayer.z);
+        }
+        if (dist > BITE_RANGE - 0.15) {
+          zombie.root.position.addScaledVector(toPlayer.normalize(), zSpeed * dt);
+        } else if (zombie.biteCooldown <= 0 && isLocked) {
+          triggerBite(false);
+          zombie.biteCooldown = 4.0;
+        }
+      }
+
+      const zLim = ROOM_HALF - 0.6;
+      zombie.root.position.x = Math.max(-zLim, Math.min(zLim, zombie.root.position.x));
+      zombie.root.position.z = Math.max(-zLim, Math.min(zLim, zombie.root.position.z));
+    }
+
+    // 4) 혈액 파티클 업데이트
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.life -= dt;
+      p.vel.y -= 9.8 * dt;
+      p.mesh.position.addScaledVector(p.vel, dt);
+      if (p.mesh.position.y < 0.03) { p.mesh.position.y = 0.03; p.vel.multiplyScalar(0.3); }
+      if (p.life <= 0) {
+        scene.remove(p.mesh);
+        particles.splice(i, 1);
+      }
+    }
+  }
+
+  // =========================================================================
+  // 9. UI 동기화 및 메인 렌더 루프 (고정 타임스텝 어큐뮬레이터)
+  // =========================================================================
+  function formatSimTime(sec) {
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    const s = Math.floor(sec % 60);
+    return `${h}h ${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
+  }
+
+  function updateHUD() {
+    // 허기/갈증 저하 시 Tab 없이도 테두리 미세 흐림 표시
+    const minVital = Math.min(player.hunger, player.thirst);
+    const blurAlpha = minVital < 40 ? Math.min(1, (40 - minVital) / 40) : 0;
+    document.getElementById('vitals-blur').style.opacity = blurAlpha.toFixed(2);
+
+    // 20초 지혈대 긴급 알림
+    const tqEl = document.getElementById('tourniquet-alert');
+    if (player.infection.tourniquetWindow > 0) {
+      tqEl.style.display = 'block';
+      document.getElementById('tq-timer').textContent = player.infection.tourniquetWindow.toFixed(1) + 's';
+    } else {
+      tqEl.style.display = 'none';
+    }
+
+    // Tab을 누르고 있을 때만 상태창 갱신
+    if (!tabHeld) return;
+    document.getElementById('bar-hunger').style.width = player.hunger + '%';
+    document.getElementById('val-hunger').textContent = Math.round(player.hunger) + '%';
+    document.getElementById('bar-thirst').style.width = player.thirst + '%';
+    document.getElementById('val-thirst').textContent = Math.round(player.thirst) + '%';
+    document.getElementById('bar-heat').style.width = player.heat + '%';
+    document.getElementById('val-heat').textContent = Math.round(player.heat) + '%';
+    document.getElementById('bar-cold').style.width = player.cold + '%';
+    document.getElementById('val-cold').textContent = Math.round(player.cold) + '%';
+    document.getElementById('bar-stamina').style.width = player.stamina + '%';
+    document.getElementById('val-stamina').textContent = Math.round(player.stamina) + '%';
+    document.getElementById('val-bpm').textContent = Math.round(player.bpm) + ' BPM';
+    document.getElementById('val-gear').textContent = `${player.ammo}/${player.maxAmmo} | MOPP-4 ${player.gasMaskOn ? 'ON' : 'OFF'}`;
+
+    const inf = player.infection;
+    let html = `<div>감염/지혈 상태: <span class="${inf.state === 'NONE' ? 'ok' : inf.state === 'AMPUTATION_PENDING' ? 'warn' : 'danger'}">${inf.ruleDesc}</span></div>`;
+    if (inf.state === 'BITE_SIMPLE' || inf.state === 'BITE_LACERATION' || inf.state === 'DROPLET_INCUBATION') {
+      html += `<div>변이 잔여(가속 x${SIM_TIME_SCALE}): <span class="danger">${formatSimTime(inf.mutationSecLeft)}</span></div>`;
+    } else if (inf.state === 'AMPUTATION_PENDING') {
+      html += `<div>절단 시한(가속 x${SIM_TIME_SCALE}): <span class="warn">${formatSimTime(inf.amputationSecLeft)}</span> (변이 타이머 일시정지)</div>`;
+    }
+    html += `<div>감염체 상태: <strong>${zombie.state}</strong></div>`;
+    document.getElementById('val-infection').innerHTML = html;
+  }
+
+  let lastTime = performance.now();
+  let accumulator = 0;
+
+  function animate(now) {
+    requestAnimationFrame(animate);
+    const rawDt = Math.min((now - lastTime) / 1000, 0.05);
+    lastTime = now;
+    accumulator += rawDt;
+
+    while (accumulator >= FIXED_DT) {
+      fixedUpdate(FIXED_DT);
+      accumulator -= FIXED_DT;
+    }
+
+    camera.position.copy(player.pos);
+    camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
+    weaponGroup.position.z = player.recoil;
+    weaponGroup.position.y = player.reloadTimer > 0 ? -0.18 : 0;
+
+    updateHUD();
+    renderer.render(scene, camera);
+  }
+
+  window.addEventListener('resize', () => {
+    camera.aspect = innerWidth / innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth, innerHeight);
+  });
+
+  respawnZombie();
+  requestAnimationFrame(animate);
+})();
+</script>
+</body>
+</html>
