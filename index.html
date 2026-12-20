@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>Greybox Survival Horror Prototype (Door LOS / Audio / Shove)</title>
+<title>Greybox Survival Horror Prototype (Melee Knives &amp; Early Pistol)</title>
 <style>
   * {
     box-sizing: border-box;
@@ -30,7 +30,7 @@
     touch-action: none;
   }
 
-  /* 중앙 크로스헤어 */
+  /* 중앙 크로스헤어 + 찌르기 차지 링 */
   #crosshair {
     position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
     width: 18px; height: 18px; pointer-events: none; z-index: 20;
@@ -44,10 +44,18 @@
   #crosshair.hit-body::before, #crosshair.hit-body::after { background: #ffffff; transform: scale(1.25); }
   #crosshair.hit-spine::before, #crosshair.hit-spine::after { background: #f59e0b; transform: scale(1.35); }
   #crosshair.hit-head::before, #crosshair.hit-head::after { background: #ef4444; transform: scale(1.5); }
+  #crosshair.thrust-ready::before, #crosshair.thrust-ready::after { background: #38bdf8; box-shadow: 0 0 8px #38bdf8; }
+
+  #thrust-charge {
+    position: fixed; top: calc(50% + 18px); left: 50%; transform: translateX(-50%);
+    width: 52px; height: 4px; background: rgba(15,23,42,0.75); border-radius: 2px;
+    overflow: hidden; pointer-events: none; z-index: 20; display: none;
+  }
+  #thrust-charge-fill { height: 100%; width: 0%; background: #38bdf8; }
 
   /* 중앙 상호작용 힌트 */
   #interact-prompt {
-    position: fixed; top: 55%; left: 50%; transform: translateX(-50%);
+    position: fixed; top: 56%; left: 50%; transform: translateX(-50%);
     background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(56, 189, 248, 0.6);
     padding: 5px 12px; border-radius: 5px; font-size: 12.5px; color: #e0f2fe;
     z-index: 21; display: none; pointer-events: none; white-space: nowrap;
@@ -67,7 +75,7 @@
   #listen-indicator .dir-pill.hot { background: rgba(220, 38, 38, 0.78); color: #fff; }
   #listen-indicator .l-sub { font-size: 11px; color: #cbd5e1; margin-top: 5px; }
 
-  /* 양안형 MOPP-4 방독면 오버레이 (근접 교전 시야 보정: 대형 렌즈 + 얇고 반투명한 코브리지) */
+  /* 양안형 MOPP-4 방독면 오버레이 */
   #gasmask-overlay {
     position: fixed; inset: -16px; pointer-events: none; z-index: 10; opacity: 0;
     transition: opacity 0.2s ease;
@@ -83,8 +91,7 @@
   /* 허기/갈증 저하 시 테두리 흐림 피드백 */
   #vitals-blur {
     position: fixed; inset: 0; pointer-events: none; z-index: 8; opacity: 0;
-    backdrop-filter: blur(4px);
-    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
     mask-image: radial-gradient(circle at center, transparent 52%, black 100%);
     -webkit-mask-image: radial-gradient(circle at center, transparent 52%, black 100%);
     background: radial-gradient(circle at center, transparent 55%, rgba(20, 10, 10, 0.45) 100%);
@@ -98,22 +105,22 @@
     transition: opacity 0.15s ease-out;
   }
 
-  /* 무기/잔탄 HUD (좌측 상단 컴팩트 표시) */
-  #weapon-hud {
+  /* 좌측 상단 무기/칼 상태 HUD (hud_weapon_status) */
+  #hud_weapon_status {
     position: fixed; top: 12px; left: 14px; z-index: 26; pointer-events: none;
-    background: rgba(12, 16, 23, 0.78); border: 1px solid rgba(148, 163, 184, 0.3);
-    border-radius: 7px; padding: 8px 12px; min-width: 188px;
+    background: rgba(12, 16, 23, 0.82); border: 1px solid rgba(148, 163, 184, 0.32);
+    border-radius: 7px; padding: 8px 12px; min-width: 210px;
     font-size: 12px; line-height: 1.45;
   }
-  #weapon-hud .w-name { font-weight: 700; color: #f8fafc; font-size: 12.5px; display: flex; justify-content: space-between; gap: 8px; }
-  #weapon-hud .w-mode { font-size: 10.5px; color: #38bdf8; border: 1px solid rgba(56,189,248,0.45); border-radius: 3px; padding: 0 5px; }
-  #weapon-hud .w-ammo { font-size: 19px; font-weight: 800; color: #fef08a; font-variant-numeric: tabular-nums; margin-top: 2px; }
-  #weapon-hud .w-ammo span { font-size: 13px; color: #94a3b8; font-weight: 600; }
-  #weapon-hud .w-cond { font-size: 10.5px; color: #cbd5e1; margin-top: 2px; }
+  #hud_weapon_status .w-name { font-weight: 700; color: #f8fafc; font-size: 12.5px; display: flex; justify-content: space-between; gap: 8px; }
+  #hud_weapon_status .w-mode { font-size: 10.5px; color: #38bdf8; border: 1px solid rgba(56,189,248,0.45); border-radius: 3px; padding: 0 5px; }
+  #hud_weapon_status .w-ammo { font-size: 18px; font-weight: 800; color: #fef08a; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  #hud_weapon_status .w-ammo span { font-size: 12.5px; color: #94a3b8; font-weight: 600; }
+  #hud_weapon_status .w-cond { font-size: 10.5px; color: #cbd5e1; margin-top: 2px; }
   @keyframes jamBlink { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
   #jam-alert {
     margin-top: 4px; padding: 3px 6px; border-radius: 4px;
-    background: rgba(185, 28, 28, 0.9); color: #fff; font-weight: 700; font-size: 11px;
+    background: rgba(185, 28, 28, 0.92); color: #fff; font-weight: 700; font-size: 11px;
     display: none; animation: jamBlink 0.55s infinite;
   }
 
@@ -156,7 +163,7 @@
   .warn { color: #fbbf24; font-weight: 700; }
   .ok { color: #4ade80; font-weight: 700; }
 
-  /* I 키 인벤토리(가방/주머니) 패널 */
+  /* I 키 인벤토리 패널 */
   #inventory-panel {
     position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
     width: min(440px, 92vw); max-height: 76vh; overflow-y: auto;
@@ -187,28 +194,26 @@
     background: rgba(14, 165, 233, 0.28); border: 1px solid rgba(56,189,248,0.55);
     color: #e0f2fe; border-radius: 5px; padding: 5px 10px; font-size: 11.5px; font-weight: 700; cursor: pointer;
   }
-  .inv-btn.drop {
-    background: rgba(185, 28, 28, 0.28); border-color: rgba(248,113,113,0.5); color: #fecaca;
-  }
+  .inv-btn.drop { background: rgba(185, 28, 28, 0.28); border-color: rgba(248,113,113,0.5); color: #fecaca; }
   .inv-empty { color: #64748b; text-align: center; padding: 18px 0; font-size: 12.5px; }
 
-  /* 퀵슬롯 바 (하단 중앙 즉시 사용) */
+  /* 하단 중앙 퀵슬롯 (1=권총, 2=식칼/사시미칼, 3=지혈대, 4=연고, 5=생수, 6=식량) */
   #quickslot-bar {
     position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
-    display: flex; gap: 6px; z-index: 36; pointer-events: auto; touch-action: none;
+    display: flex; gap: 5px; z-index: 36; pointer-events: auto; touch-action: none;
   }
   .q-slot {
-    width: 60px; height: 54px; border-radius: 9px;
+    width: 56px; height: 54px; border-radius: 9px;
     border: 1px solid rgba(255,255,255,0.26);
-    background: rgba(15, 23, 42, 0.62); color: #f1f5f9;
+    background: rgba(15, 23, 42, 0.64); color: #f1f5f9;
     display: flex; flex-direction: column; align-items: center; justify-content: center;
-    font-size: 11px; font-weight: 700; position: relative;
-    touch-action: none; cursor: pointer;
+    font-size: 10.5px; font-weight: 700; position: relative;
+    touch-action: none; cursor: pointer; text-align: center; line-height: 1.15;
   }
   .q-slot:active { transform: scale(0.94); background: rgba(56,189,248,0.35); }
-  .q-slot .q-key { position: absolute; top: 3px; left: 5px; font-size: 9.5px; color: #94a3b8; }
-  .q-slot .q-cnt { position: absolute; bottom: 2px; right: 5px; font-size: 10px; color: #fde047; font-variant-numeric: tabular-nums; }
-  .q-slot.active-slot { border-color: #38bdf8; box-shadow: 0 0 8px rgba(56,189,248,0.45); }
+  .q-slot .q-key { position: absolute; top: 3px; left: 5px; font-size: 9px; color: #94a3b8; }
+  .q-slot .q-cnt { position: absolute; bottom: 2px; right: 4px; font-size: 9.5px; color: #fde047; font-variant-numeric: tabular-nums; }
+  .q-slot.active-slot { border-color: #38bdf8; box-shadow: 0 0 8px rgba(56,189,248,0.5); }
   .q-slot.urgent { background: rgba(220,38,38,0.85); border-color: #fde047; animation: tqPulse 0.85s infinite; }
 
   /* 시작 / 사망 오버레이 */
@@ -219,11 +224,9 @@
     touch-action: none;
   }
   #center-overlay h1 { font-size: 21px; margin-bottom: 10px; letter-spacing: 0.05em; }
-  #center-overlay p { font-size: 13px; color: #cbd5e1; line-height: 1.65; max-width: 580px; }
+  #center-overlay p { font-size: 13px; color: #cbd5e1; line-height: 1.65; max-width: 600px; }
 
-  /* =========================================================================
-     모바일 / 태블릿 터치 조작 레이어 (기존 ID/레이아웃 유지)
-     ========================================================================= */
+  /* 모바일 / 태블릿 터치 조작 레이어 (기존 ID/배치 유지) */
   #touch-look-zone {
     position: fixed; top: 0; right: 0; width: 50vw; height: 100vh;
     z-index: 15; touch-action: none;
@@ -249,18 +252,14 @@
     background: rgba(14, 165, 233, 0.65); border-color: #7dd3fc; color: #fff;
     box-shadow: 0 0 12px rgba(56, 189, 248, 0.45);
   }
-  .t-btn small { font-size: 9.5px; font-weight: 600; opacity: 0.78; margin-top: 1px; }
+  .t-btn small { font-size: 9px; font-weight: 600; opacity: 0.78; margin-top: 1px; }
 
-  /* 상단 테스트/오디오 버튼 */
   #touch-top-bar {
     position: fixed; top: 12px; right: 14px; display: flex; flex-wrap: wrap;
     justify-content: flex-end; gap: 6px; pointer-events: none; max-width: 60vw;
   }
-  .t-btn-top {
-    height: 34px; padding: 0 10px; font-size: 11.5px; border-radius: 8px; flex-direction: row; gap: 4px;
-  }
+  .t-btn-top { height: 34px; padding: 0 10px; font-size: 11.5px; border-radius: 8px; flex-direction: row; gap: 4px; }
 
-  /* 좌측 하단 WASD 이동 패드 */
   #touch-dpad {
     position: fixed; left: 20px; bottom: 20px;
     display: grid; grid-template-columns: repeat(3, 58px); grid-template-rows: repeat(2, 58px);
@@ -272,7 +271,6 @@
   #btn-d { grid-column: 3; grid-row: 2; font-size: 17px; }
   #btn-run { grid-column: 1; grid-row: 1; font-size: 11.5px; }
 
-  /* 우측 하단 액션 버튼 군 */
   #touch-actions {
     position: fixed; right: 18px; bottom: 20px;
     display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none;
@@ -281,18 +279,18 @@
   .t-btn-sub { width: 60px; height: 46px; font-size: 11px; }
   #btn-interact { width: 78px; height: 46px; font-size: 11px; }
   #btn-listen { width: 66px; height: 46px; font-size: 10.5px; }
-  #btn-fire {
-    width: 102px; height: 82px; border-radius: 16px; font-size: 15px;
+  #btn_fire {
+    width: 104px; height: 82px; border-radius: 16px; font-size: 14px;
     background: rgba(185, 28, 28, 0.56); border-color: rgba(248, 113, 113, 0.72);
   }
-  #btn-fire:active, #btn-fire.pressed { background: rgba(239, 68, 68, 0.78); }
+  #btn_fire:active, #btn_fire.pressed { background: rgba(239, 68, 68, 0.78); }
   #btn-melee { width: 64px; height: 64px; border-radius: 14px; font-size: 12px; }
 
   @keyframes tqPulse {
     0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.85); transform: scale(1); }
     50% { box-shadow: 0 0 18px 6px rgba(239, 68, 68, 0.9); transform: scale(1.06); }
   }
-  #btn-tourniquet.urgent {
+  #btn-tourniquet.urgent, #btn_reload_clear.urgent {
     background: rgba(220, 38, 38, 0.88); border-color: #fde047; color: #fff;
     animation: tqPulse 0.85s infinite;
   }
@@ -303,30 +301,26 @@
 <div id="vitals-blur"></div>
 <div id="mask-fog"></div>
 
-<!-- 양안형 MOPP-4 방독면 (확대된 좌우 아이피스 + 얇고 반투명한 중앙 코브리지) -->
+<!-- 양안형 MOPP-4 방독면 -->
 <div id="gasmask-overlay">
   <svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
     <defs>
       <mask id="mopp-binocular-mask">
         <rect x="0" y="0" width="1600" height="900" fill="white" />
-        <!-- 확대된 좌안 렌즈 (정면·근접 하단 시야 확보) -->
         <path d="M 110 385 C 120 175, 325 110, 625 145 C 745 160, 785 270, 778 460 C 770 660, 665 785, 420 778 C 190 770, 100 620, 110 385 Z" fill="black" />
-        <!-- 확대된 우안 렌즈 -->
         <path d="M 1490 385 C 1480 175, 1275 110, 975 145 C 855 160, 815 270, 822 460 C 830 660, 935 785, 1180 778 C 1410 770, 1500 620, 1490 385 Z" fill="black" />
       </mask>
     </defs>
-    <!-- 외곽 주변부 차폐 -->
     <rect x="0" y="0" width="1600" height="900" fill="rgba(5, 8, 7, 0.90)" mask="url(#mopp-binocular-mask)" />
-    <!-- 렌즈 틴트 & 고무 프레임 -->
     <path d="M 110 385 C 120 175, 325 110, 625 145 C 745 160, 785 270, 778 460 C 770 660, 665 785, 420 778 C 190 770, 100 620, 110 385 Z" fill="rgba(22,42,32,0.06)" stroke="#1b2420" stroke-width="18" />
     <path d="M 1490 385 C 1480 175, 1275 110, 975 145 C 855 160, 815 270, 822 460 C 830 660, 935 785, 1180 778 C 1410 770, 1500 620, 1490 385 Z" fill="rgba(22,42,32,0.06)" stroke="#1b2420" stroke-width="18" />
-    <!-- 얇고 반투명한 중앙 코브리지 (정면 근접 교전 시야 유지) -->
     <path d="M 776 230 Q 800 250 824 230 L 834 655 Q 800 620 766 655 Z" fill="rgba(8, 12, 10, 0.48)" />
   </svg>
 </div>
 
 <div id="blood-flash"></div>
 <div id="crosshair"></div>
+<div id="thrust-charge"><div id="thrust-charge-fill"></div></div>
 <div id="interact-prompt"></div>
 
 <!-- 문 너머 귀 기울이기 인디케이터 -->
@@ -340,32 +334,32 @@
   <div class="l-sub" id="listen-sub">소리 감지 없음</div>
 </div>
 
-<!-- 좌측 상단 무기/잔탄/기능 고장 HUD -->
-<div id="weapon-hud">
+<!-- 좌측 상단 무기/칼 상태 HUD -->
+<div id="hud_weapon_status">
   <div class="w-name">
-    <span id="w-name">M9A3 / 9mm</span>
+    <span id="w-name">경찰 권총 (9mm)</span>
     <span class="w-mode" id="w-mode">SEMI</span>
   </div>
-  <div class="w-ammo"><b id="w-mag">15</b> <span>/ <span id="w-res">45</span></span></div>
-  <div class="w-cond" id="w-cond">오염 0% | 열 0% | 마모 0%</div>
-  <div id="jam-alert">⚠ 기능 고장 — [R] 클리어</div>
+  <div class="w-ammo"><b id="w-mag">5</b> <span>/ <span id="w-res">2</span></span></div>
+  <div class="w-cond" id="w-cond">오염 0% | 열 0% | 마모 8%</div>
+  <div id="jam-alert">⚠ 경고</div>
 </div>
 
 <!-- 우측 화면 드래그 시점 회전 영역 -->
 <div id="touch-look-zone"></div>
 
-<!-- 하단 중앙 퀵슬롯 (1~5 즉시 사용; 2~5 선택 시 총기 뷰모델 숨김) -->
+<!-- 하단 중앙 퀵슬롯 (1=권총, 2=식칼/사시미칼 전환, 3=지혈대, 4=연고, 5=생수, 6=식량) -->
 <div id="quickslot-bar">
-  <button class="q-slot active-slot" id="qs-1" type="button"><span class="q-key">1</span>무기<span class="q-cnt" id="qc-1">15</span></button>
-  <button class="q-slot" id="qs-2" type="button"><span class="q-key">2</span>지혈대<span class="q-cnt" id="qc-2">1</span></button>
-  <button class="q-slot" id="qs-3" type="button"><span class="q-key">3</span>연고/붕대<span class="q-cnt" id="qc-3">0</span></button>
-  <button class="q-slot" id="qs-4" type="button"><span class="q-key">4</span>생수<span class="q-cnt" id="qc-4">1</span></button>
-  <button class="q-slot" id="qs-5" type="button"><span class="q-key">5</span>식량<span class="q-cnt" id="qc-5">0</span></button>
+  <button class="q-slot active-slot" id="qs-1" type="button"><span class="q-key">1</span>권총<span class="q-cnt" id="qc-1">5</span></button>
+  <button class="q-slot" id="qs-2" type="button"><span class="q-key">2</span><span id="ql-2">칼 없음</span><span class="q-cnt" id="qc-2">-</span></button>
+  <button class="q-slot" id="qs-3" type="button"><span class="q-key">3</span>지혈대<span class="q-cnt" id="qc-3">1</span></button>
+  <button class="q-slot" id="qs-4" type="button"><span class="q-key">4</span>연고/붕대<span class="q-cnt" id="qc-4">0</span></button>
+  <button class="q-slot" id="qs-5" type="button"><span class="q-key">5</span>생수<span class="q-cnt" id="qc-5">1</span></button>
+  <button class="q-slot" id="qs-6" type="button"><span class="q-key">6</span>식량<span class="q-cnt" id="qc-6">0</span></button>
 </div>
 
 <!-- 태블릿/모바일 터치 조작 버튼 레이어 -->
 <div class="touch-ui-layer" id="touch-ui">
-  <!-- 상단 테스트/음소거 버튼 -->
   <div id="touch-top-bar">
     <button class="t-btn t-btn-top" id="btn-mute" type="button">🔊 소리</button>
     <button class="t-btn t-btn-top" id="btn-z-minus" type="button">좀비-</button>
@@ -375,7 +369,6 @@
     <button class="t-btn t-btn-top" id="btn-reset" type="button">초기화</button>
   </div>
 
-  <!-- 좌측 하단 WASD 이동 패드 -->
   <div id="touch-dpad">
     <button class="t-btn" id="btn-run" type="button">달리기<small>Shift</small></button>
     <button class="t-btn" id="btn-w" type="button">W</button>
@@ -384,7 +377,6 @@
     <button class="t-btn" id="btn-d" type="button">D</button>
   </div>
 
-  <!-- 우측 하단 액션 버튼 -->
   <div id="touch-actions">
     <div class="action-row">
       <button class="t-btn t-btn-sub" id="btn-listen" type="button">귀기울임<small>Q</small></button>
@@ -396,9 +388,9 @@
     </div>
     <div class="action-row">
       <button class="t-btn t-btn-sub" id="btn-firemode" type="button">단발/연사<small>B</small></button>
-      <button class="t-btn t-btn-sub" id="btn-reload" type="button">재장전<small>R</small></button>
+      <button class="t-btn t-btn-sub" id="btn_reload_clear" type="button">재장전<small>R</small></button>
       <button class="t-btn" id="btn-melee" type="button">밀치기<small>CQB</small></button>
-      <button class="t-btn" id="btn-fire" type="button">발사/타격<small>FIRE</small></button>
+      <button class="t-btn" id="btn_fire" type="button">발사/베기<small>홀드:찌르기</small></button>
     </div>
   </div>
 </div>
@@ -406,12 +398,11 @@
 <div id="tourniquet-alert">
   <div class="title">교상 감지 — 전술 지혈대 프로토콜 (상처 5cm 상단 압박)</div>
   <div class="timer" id="tq-timer">20.0s</div>
-  <div class="hint">[T] · [지혈대] · 퀵슬롯 [2]로 20초 내 적용</div>
+  <div class="hint">[T] · [지혈대] · 퀵슬롯 [3]으로 20초 내 적용</div>
 </div>
 
 <div id="toast"></div>
 
-<!-- Tab 토글형 생존 상태창 -->
 <div id="status-panel">
   <h2>SURVIVAL STATUS [TAB]</h2>
   <div class="stat-row"><span>허기 (Hunger)</span><div class="bar-wrap"><div class="bar-fill" id="bar-hunger"></div></div><span class="stat-val" id="val-hunger">80%</span></div>
@@ -420,11 +411,10 @@
   <div class="stat-row"><span>추위 (Cold)</span><div class="bar-wrap"><div class="bar-fill" id="bar-cold" style="background:#60a5fa"></div></div><span class="stat-val" id="val-cold">20%</span></div>
   <div class="stat-row"><span>스태미나</span><div class="bar-wrap"><div class="bar-fill" id="bar-stamina" style="background:#a3e635"></div></div><span class="stat-val" id="val-stamina">100%</span></div>
   <div class="stat-row"><span>심박수 (BPM)</span><span class="stat-val" id="val-bpm" style="width:auto">72 BPM</span></div>
-  <div class="stat-row"><span>무장 / 방독면</span><span class="stat-val" id="val-gear" style="width:auto">15/45 | MOPP-4 OFF</span></div>
+  <div class="stat-row"><span>무장 / 방독면</span><span class="stat-val" id="val-gear" style="width:auto">5/2 | MOPP-4 OFF</span></div>
   <div class="status-box" id="val-infection"></div>
 </div>
 
-<!-- I 키 가방/주머니 인벤토리 -->
 <div id="inventory-panel">
   <div class="inv-head">
     <div>
@@ -437,11 +427,11 @@
 </div>
 
 <div id="center-overlay">
-  <h1 id="overlay-title">GREYBOX + STORE + SWARM PROTOTYPE</h1>
+  <h1 id="overlay-title">GREYBOX SURVIVAL — MELEE &amp; EARLY PISTOL</h1>
   <p id="overlay-desc">
-    터치 또는 클릭하여 시작 (오디오 자동 활성화)<br/>
-    [전투/CQB] WASD · 드래그/마우스 · 좌클릭 발사 · 우클릭/밀치기(V) 넉백 · B 단발/연사 · R 재장전/고장 복구<br/>
-    [문/생존] E 문·자판기·루팅 (닫힌 문 앞 길게 누르기 또는 Q 귀기울임) · I 가방 · 1~5 퀵슬롯 · F 방독면 · T 지혈대
+    터치 또는 클릭하여 시작 (초기 경찰 권총 5/2발 · 왼쪽 테이블에서 식칼/사시미칼 획득)<br/>
+    [칼 전투] 퀵슬롯 2 선택(재탭 시 식칼↔사시미칼 교체) · 짧게 탭: 베기(목 절단 누적) · 0.3초 홀드 후 뗌: 정밀 찌르기(머리 즉사/척수 마비)<br/>
+    [생존] 뼈 끼임 시 [R]/빼내기 · 밀치기(V/우클릭) · E 문/루팅 · Q 귀기울임 · F 방독면 · T 지혈대
   </p>
 </div>
 
@@ -449,7 +439,7 @@
 <script>
 (() => {
   // =========================================================================
-  // 1. 핵심 상수, 고정 타임스텝 및 데이터 테이블
+  // 1. 고정 상수 및 MELEE_CONFIG_PATCH (임의 변경 없이 원문 스펙 반영)
   // =========================================================================
   const FIXED_DT = 1 / 60;
   const ROOM_HALF = 10.5;
@@ -457,6 +447,7 @@
   const CQB_SPLASH_DIST = 3.2;
   const BITE_RANGE = 1.55;
   const SIM_TIME_SCALE = 120;
+  const THRUST_HOLD_SEC = 0.30;
 
   const DOOR_HALF_W = 1.3;
   const DOOR_HEIGHT = 2.9;
@@ -468,6 +459,65 @@
   const ZOMBIE_MIN = 6;
   const ZOMBIE_MAX = 15;
   let zombieTargetCount = 8;
+
+  const MELEE_CONFIG_PATCH = {
+    policePistolEarlyBalance: {
+      weaponId: 'pistol_9mm',
+      startMagAmmo: 5,
+      startReserveAmmo: 2,
+      earlyAmmoLootMultiplier: 0.15
+    },
+    meleeWeapons: {
+      kitchen_knife: {
+        name: '가정용 식칼',
+        bladeLengthCm: 18,
+        reachM: 1.45,
+        slashRangeBonusM: 0.0,
+        thrustRangeBonusM: 0.12,
+        slashStamina: 10,
+        thrustStamina: 16,
+        slashCooldownSec: 0.48,
+        thrustCooldownSec: 0.78,
+        neckSeverPerSlash: 28,
+        neckSeverPerThrust: 40,
+        headThrustLethal: true,
+        spineThrustParalyze: true,
+        maxDurability: 100,
+        durabilityLossSoftHit: 1.5,
+        durabilityLossBoneOrDoor: 5.5,
+        stuckChanceOnHeadOrTorsoThrust: 0.18,
+        extractTimeSec: 0.9,
+        chipBreakRiskOnBoneHit: 0.04,
+        noiseRadiusM: 4.0,
+        dropletChanceIndoorNoMask: 0.80,
+        massKg: 0.28
+      },
+      sashimi_knife: {
+        name: '사시미칼',
+        bladeLengthCm: 27,
+        reachM: 1.90,
+        slashRangeBonusM: 0.05,
+        thrustRangeBonusM: 0.22,
+        slashStamina: 12,
+        thrustStamina: 19,
+        slashCooldownSec: 0.56,
+        thrustCooldownSec: 0.88,
+        neckSeverPerSlash: 42,
+        neckSeverPerThrust: 55,
+        headThrustLethal: true,
+        spineThrustParalyze: true,
+        maxDurability: 70,
+        durabilityLossSoftHit: 2.0,
+        durabilityLossBoneOrDoor: 12.0,
+        stuckChanceOnHeadOrTorsoThrust: 0.26,
+        extractTimeSec: 1.15,
+        chipBreakRiskOnBoneHit: 0.14,
+        noiseRadiusM: 4.5,
+        dropletChanceIndoorNoMask: 0.76,
+        massKg: 0.34
+      }
+    }
+  };
 
   const LOOT_TABLES = {
     vendingMachine: {
@@ -484,15 +534,15 @@
     },
     convenienceStore: {
       zones: {
-        shelves: { instant_meal_bread: 0.34, canned_hardtack: 0.26, water_drink: 0.12, ammo_pack: 0.08, tourniquet: 0.06, bio_gel: 0.02, expired_junk: 0.12 },
+        shelves: { instant_meal_bread: 0.34, canned_hardtack: 0.26, water_drink: 0.12, ammo_pack: 0.08 * MELEE_CONFIG_PATCH.policePistolEarlyBalance.earlyAmmoLootMultiplier, tourniquet: 0.06, bio_gel: 0.02, expired_junk: 0.12 },
         fridge: { instant_meal_bread: 0.05, canned_hardtack: 0.0, water_drink: 0.65, ammo_pack: 0.0, tourniquet: 0.0, bio_gel: 0.05, expired_junk: 0.25 },
-        counter_storage: { instant_meal_bread: 0.12, canned_hardtack: 0.18, water_drink: 0.10, ammo_pack: 0.26, tourniquet: 0.14, bio_gel: 0.06, expired_junk: 0.02 }
+        counter_storage: { instant_meal_bread: 0.12, canned_hardtack: 0.18, water_drink: 0.10, ammo_pack: 0.26 * MELEE_CONFIG_PATCH.policePistolEarlyBalance.earlyAmmoLootMultiplier, tourniquet: 0.14, bio_gel: 0.06, expired_junk: 0.02 }
       },
       items: {
         instant_meal_bread: { id: 'instant_meal_bread', name: '즉석밥/도시락/빵', category: 'food', massKg: 0.45, effects: { hunger: 35, perishable: true } },
         canned_hardtack: { id: 'canned_hardtack', name: '통조림/건빵', category: 'food', massKg: 0.40, effects: { hunger: 30, thirst: -6 } },
         water_drink: { id: 'water_drink', name: '생수/음료', category: 'drink', massKg: 0.55, effects: { thirst: 28 } },
-        ammo_pack: { id: 'ammo_pack', name: '9mm / 5.56mm 잔탄', category: 'ammo', massKg: 0.18, effects: { reserveAmmo: 15 } },
+        ammo_pack: { id: 'ammo_pack', name: '9mm 잔탄(소량)', category: 'ammo', massKg: 0.10, effects: { reserveAmmo: 3 } },
         tourniquet: { id: 'tourniquet', name: '전술 지혈대', category: 'medical', massKg: 0.15, effects: { stops20sTimer: true, amputationWindowSec: 7200 } },
         bio_gel: { id: 'bio_gel', name: '바이오-액티브 연고', category: 'medical', massKg: 0.10, effects: { hemostasis: true, latentRisk: true } },
         expired_junk: { id: 'expired_junk', name: '빈 포장/유통기한 만료', category: 'junk', massKg: 0.08, effects: { hunger: 5, giIllnessChance: 0.35 } }
@@ -527,7 +577,7 @@
   }
 
   // =========================================================================
-  // 2. 프로시저럴 Web Audio API (거리 감쇠 · 상태별 좀비 사운드 · 음소거)
+  // 2. 프로시저럴 Web Audio API (좀비 사운드 + 칼 6종 오디오)
   // =========================================================================
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
   let audioCtx = null;
@@ -583,14 +633,34 @@
     } catch (_) {}
   }
 
-  // 거리 기반 감쇠 + 닫힌 문 투과 감쇠 (귀 기울이기 시 증폭)
+  // 칼 전용 프로시저럴 사운드 (허공 스윙 / 연조직 / 뼈 딱 / 문 챙 / 빼내기 / 파손)
+  function playKnifeSound(kind) {
+    if (audioMuted) return;
+    if (kind === 'swing') {
+      playNoiseBurst(0.14, 900, 'bandpass', 0.11, 2.0);
+    } else if (kind === 'soft_hit') {
+      playNoiseBurst(0.16, 480, 'lowpass', 0.18, 1.2);
+      playTone(135, 0.11, 'triangle', 0.14, 52);
+    } else if (kind === 'bone_hit') {
+      playTone(680, 0.07, 'square', 0.16, 180); // 뼈 충돌 '딱'
+      playNoiseBurst(0.08, 1900, 'bandpass', 0.14, 3.0);
+    } else if (kind === 'door_clang') {
+      playTone(940, 0.18, 'triangle', 0.18, 420); // 금속/문 충돌 '챙'
+      playTone(150, 0.12, 'sawtooth', 0.12, 60);  // 문 목재 '탁'
+    } else if (kind === 'extract') {
+      playNoiseBurst(0.28, 1100, 'bandpass', 0.14, 3.2);
+      playTone(210, 0.22, 'sawtooth', 0.10, 320);
+    } else if (kind === 'break') {
+      playTone(1350, 0.14, 'square', 0.20, 260);
+      playNoiseBurst(0.20, 2600, 'highpass', 0.18, 2.0);
+    }
+  }
+
   function getSpatialGain(sourcePos, maxDist, baseGain) {
     const dist = Math.hypot(player.pos.x - sourcePos.x, player.pos.z - sourcePos.z);
     if (dist >= maxDist) return 0;
     let g = baseGain * Math.pow(1 - dist / maxDist, 1.5);
-    if (isSeparatedByClosedDoor(player.pos, sourcePos)) {
-      g *= isListeningAtDoor ? 1.85 : 0.36;
-    }
+    if (isSeparatedByClosedDoor(player.pos, sourcePos)) g *= isListeningAtDoor ? 1.85 : 0.36;
     return Math.min(0.42, g);
   }
 
@@ -606,17 +676,17 @@
       const g = getSpatialGain(pos, 16, 0.11);
       if (g <= 0.003) return;
       playNoiseBurst(0.24, 520 + Math.random() * 220, 'bandpass', g, 2.2);
-      playTone(62 + Math.random() * 14, 0.12, 'triangle', g * 0.85, 34); // 거친 호흡 + 발소리
+      playTone(62 + Math.random() * 14, 0.12, 'triangle', g * 0.85, 34);
     } else if (kind === 'door_scratch') {
       const g = getSpatialGain(pos, 16, 0.18);
       if (g <= 0.003) return;
-      playTone(95, 0.13, 'triangle', g, 38); // 문 두드림
-      playNoiseBurst(0.22, 1350, 'bandpass', g * 0.75, 3.5); // 문 긁기
+      playTone(95, 0.13, 'triangle', g, 38);
+      playNoiseBurst(0.22, 1350, 'bandpass', g * 0.75, 3.5);
     }
   }
 
   // =========================================================================
-  // 3. Three.js 씬, 카메라, 회색 테스트 룸
+  // 3. Three.js 씬, 회색 테스트 룸, 시작 테이블(칼 2종 배치)
   // =========================================================================
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x2a2d34);
@@ -681,7 +751,7 @@
   ceiling.position.y = roomHeight;
   scene.add(ceiling);
 
-  const wallOccluders = []; // 총알 관통 차단용 벽·문 메쉬 목록
+  const wallOccluders = [];
   const wallGeo = new THREE.PlaneGeometry(roomSize, roomHeight);
   [
     [0, roomHeight / 2, -ROOM_HALF, 0],
@@ -689,41 +759,44 @@
     [-ROOM_HALF, roomHeight / 2, 0, Math.PI / 2]
   ].forEach(([x, y, z, ry]) => {
     const w = new THREE.Mesh(wallGeo, wallMat);
-    w.position.set(x, y, z);
-    w.rotation.y = ry;
-    w.userData.isBlocker = true;
-    scene.add(w);
-    wallOccluders.push(w);
+    w.position.set(x, y, z); w.rotation.y = ry; w.userData.isBlocker = true;
+    scene.add(w); wallOccluders.push(w);
   });
 
-  // 동쪽 벽 통로 개방 (양옆·상단 벽을 레이캐스트 차폐 목록에 등록)
   const eastSideW = ROOM_HALF - DOOR_HALF_W;
   const eastLeft = new THREE.Mesh(new THREE.PlaneGeometry(eastSideW, roomHeight), wallMat);
   eastLeft.position.set(ROOM_HALF, roomHeight / 2, -(DOOR_HALF_W + eastSideW / 2));
-  eastLeft.rotation.y = -Math.PI / 2;
-  eastLeft.userData.isBlocker = true;
+  eastLeft.rotation.y = -Math.PI / 2; eastLeft.userData.isBlocker = true;
   scene.add(eastLeft); wallOccluders.push(eastLeft);
 
   const eastRight = new THREE.Mesh(new THREE.PlaneGeometry(eastSideW, roomHeight), wallMat);
   eastRight.position.set(ROOM_HALF, roomHeight / 2, DOOR_HALF_W + eastSideW / 2);
-  eastRight.rotation.y = -Math.PI / 2;
-  eastRight.userData.isBlocker = true;
+  eastRight.rotation.y = -Math.PI / 2; eastRight.userData.isBlocker = true;
   scene.add(eastRight); wallOccluders.push(eastRight);
 
   const lintelH = roomHeight - DOOR_HEIGHT;
   const eastTop = new THREE.Mesh(new THREE.PlaneGeometry(DOOR_HALF_W * 2, lintelH), wallMat);
   eastTop.position.set(ROOM_HALF, DOOR_HEIGHT + lintelH / 2, 0);
-  eastTop.rotation.y = -Math.PI / 2;
-  eastTop.userData.isBlocker = true;
+  eastTop.rotation.y = -Math.PI / 2; eastTop.userData.isBlocker = true;
   scene.add(eastTop); wallOccluders.push(eastTop);
 
   // =========================================================================
-  // 3-B. 통로 문 1개 + 자판기 1대 + 편의점 1개
+  // 3-B. 통로 문 + 자판기 + 편의점 + 시작 무기 테이블
   // =========================================================================
   const obstacles = [];
   const lootItems = [];
   const noiseRings = [];
   const bulletDecals = [];
+
+  // 플레이어 시작 지점 왼쪽 테이블 (식칼·사시미칼 즉시 픽업 및 비교용)
+  const startTable = new THREE.Mesh(
+    new THREE.BoxGeometry(1.5, 0.86, 0.85),
+    new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.75 })
+  );
+  startTable.position.set(-1.9, 0.43, 5.2);
+  startTable.userData.isBlocker = true;
+  scene.add(startTable); wallOccluders.push(startTable);
+  obstacles.push({ minX: -2.68, maxX: -1.12, minZ: 4.75, maxZ: 5.65, label: 'start-table' });
 
   const doorPivot = new THREE.Group();
   doorPivot.position.set(ROOM_HALF, 0, -DOOR_HALF_W);
@@ -748,20 +821,14 @@
     new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 })
   );
   topFrame.position.set(ROOM_HALF, DOOR_HEIGHT + 0.06, 0);
-  scene.add(topFrame);
-  scene.add(doorPivot);
+  scene.add(topFrame); scene.add(doorPivot);
 
   const doorState = { isOpen: false, angle: 0 };
-  function isDoorPassable() {
-    return doorState.isOpen && doorState.angle > 0.8;
-  }
+  function isDoorPassable() { return doorState.isOpen && doorState.angle > 0.8; }
   function isSeparatedByClosedDoor(posA, posB) {
-    const aStore = posA.x >= STORE_MIN_X;
-    const bStore = posB.x >= STORE_MIN_X;
-    if (aStore === bStore) return false;
+    if ((posA.x >= STORE_MIN_X) === (posB.x >= STORE_MIN_X)) return false;
     return !isDoorPassable();
   }
-
   function toggleDoor() {
     doorState.isOpen = !doorState.isOpen;
     playTone(doorState.isOpen ? 210 : 140, 0.18, 'triangle', 0.12, doorState.isOpen ? 310 : 85);
@@ -779,16 +846,14 @@
       new THREE.BoxGeometry(0.95, 2.05, 1.25),
       new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.55, metalness: 0.25 })
     );
-    body.position.set(0, 1.025, 0);
-    body.userData.vending = true;
+    body.position.set(0, 1.025, 0); body.userData.vending = true;
     vending.group.add(body); vendingHitboxes.push(body);
 
     vending.glassMesh = new THREE.Mesh(
       new THREE.BoxGeometry(0.08, 1.15, 0.92),
       new THREE.MeshStandardMaterial({ color: 0x7dd3fc, emissive: 0x0c4a6e, emissiveIntensity: 0.45, roughness: 0.2 })
     );
-    vending.glassMesh.position.set(-0.46, 1.32, 0);
-    vending.glassMesh.userData.vending = true;
+    vending.glassMesh.position.set(-0.46, 1.32, 0); vending.glassMesh.userData.vending = true;
     vending.group.add(vending.glassMesh); vendingHitboxes.push(vending.glassMesh);
 
     vending.screenMesh = new THREE.Mesh(
@@ -798,10 +863,7 @@
     vending.screenMesh.position.set(-0.47, 1.0, 0.48);
     vending.group.add(vending.screenMesh);
 
-    const slot = new THREE.Mesh(
-      new THREE.BoxGeometry(0.1, 0.34, 0.86),
-      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.9 })
-    );
+    const slot = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.34, 0.86), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.9 }));
     slot.position.set(-0.45, 0.38, 0);
     vending.group.add(slot);
 
@@ -811,7 +873,6 @@
   }
   buildVendingMachine();
 
-  // [버그 수정 3] 총성/소음 시 이미 추격 중인 좀비 AI를 리셋하거나 멈추지 않음
   function triggerNoiseWave(origin, radius = 15, label = '소음') {
     const ring = new THREE.Mesh(
       new THREE.RingGeometry(0.35, 0.55, 32),
@@ -820,38 +881,54 @@
     ring.rotation.x = -Math.PI / 2;
     ring.position.set(origin.x, 0.06, origin.z);
     scene.add(ring);
-    noiseRings.push({ mesh: ring, age: 0, maxAge: 0.95, maxScale: radius });
+    noiseRings.push({ mesh: ring, age: 0, maxAge: 0.85, maxScale: Math.min(20, radius) });
 
     let alerted = 0;
     for (let i = 0; i < zombies.length; i++) {
       const z = zombies[i];
       if (z.state === 'DEAD') continue;
       const dist = z.root.position.distanceTo(origin);
-      if (dist <= radius + 4) {
+      if (dist <= radius) {
         const wasIdle = !z.isAlerted;
         z.isAlerted = true;
         z.alertTimer = Math.max(z.alertTimer, 5.0 + Math.random() * 2.0);
         z.alertTarget.set(origin.x + (Math.random() - 0.5) * 1.4, 0, origin.z + (Math.random() - 0.5) * 1.4);
-        // 이미 추격 중인 개체는 멈춤 없이 계속 전진, 대기 중이던 개체만 짧은 반응 지연
         if (wasIdle) z.aggroDelay = Math.min(0.45, dist * 0.03);
         alerted++;
       }
     }
-    if (alerted > 0 && label !== 'gunshot') {
+    if (alerted > 0 && label !== 'gunshot' && label !== 'melee') {
       showToast(`${label} 발생! 주변 감염체 ${alerted}체가 소리에 반응해 접근합니다`);
     }
   }
 
   function spawnWorldItem(itemDef, qty, x, y, z) {
-    const colorMap = { drink: 0x38bdf8, food: 0xf59e0b, medical: 0x4ade80, ammo: 0xfacc15, junk: 0x94a3b8 };
-    const c = colorMap[itemDef.category] || 0xe2e8f0;
     const group = new THREE.Group();
-    const geo = itemDef.category === 'drink'
-      ? new THREE.CylinderGeometry(0.08, 0.08, 0.26, 10)
-      : new THREE.BoxGeometry(0.24, 0.14, 0.19);
-    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.28, roughness: 0.45 }));
-    mesh.position.y = 0.12;
-    group.add(mesh);
+    if (itemDef.category === 'melee') {
+      const isSashimi = itemDef.id === 'sashimi_knife';
+      const bladeLen = isSashimi ? 0.44 : 0.29;
+      const bladeW = isSashimi ? 0.022 : 0.055;
+      const blade = new THREE.Mesh(
+        new THREE.BoxGeometry(bladeW, 0.012, bladeLen),
+        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.2 })
+      );
+      blade.position.set(0, 0.04, -bladeLen * 0.25);
+      const grip = new THREE.Mesh(
+        new THREE.BoxGeometry(0.032, 0.024, 0.14),
+        new THREE.MeshStandardMaterial({ color: isSashimi ? 0xb45309 : 0x1e293b, roughness: 0.7 })
+      );
+      grip.position.set(0, 0.04, bladeLen * 0.25 + 0.05);
+      group.add(blade, grip);
+    } else {
+      const colorMap = { drink: 0x38bdf8, food: 0xf59e0b, medical: 0x4ade80, ammo: 0xfacc15, junk: 0x94a3b8 };
+      const c = colorMap[itemDef.category] || 0xe2e8f0;
+      const geo = itemDef.category === 'drink'
+        ? new THREE.CylinderGeometry(0.08, 0.08, 0.26, 10)
+        : new THREE.BoxGeometry(0.24, 0.14, 0.19);
+      const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.28, roughness: 0.45 }));
+      mesh.position.y = 0.12;
+      group.add(mesh);
+    }
     group.position.set(x, y, z);
     scene.add(group);
     lootItems.push({ item: { ...itemDef, qty }, mesh: group, pos: new THREE.Vector3(x, y, z), collected: false });
@@ -859,12 +936,9 @@
 
   function openVendingMachine(method = 'smash') {
     if (vending.state === 'OPENED') return;
-    vending.state = 'OPENED';
-    vending.lootSpawned = true;
-    vending.glassMesh.material.color.setHex(0x1f2937);
-    vending.glassMesh.material.emissiveIntensity = 0;
-    vending.screenMesh.material.emissiveIntensity = 0;
-    vending.screenMesh.material.color.setHex(0x111827);
+    vending.state = 'OPENED'; vending.lootSpawned = true;
+    vending.glassMesh.material.color.setHex(0x1f2937); vending.glassMesh.material.emissiveIntensity = 0;
+    vending.screenMesh.material.emissiveIntensity = 0; vending.screenMesh.material.color.setHex(0x111827);
     vending.glassMesh.rotation.z = method === 'smash' ? 0.11 : 0.03;
 
     const tbl = LOOT_TABLES.vendingMachine;
@@ -872,13 +946,11 @@
     const rng = mulberry32(Math.floor(Math.random() * 999999));
     const rolls = Math.max(1, Math.round((tbl.rollsMin + Math.floor(rng() * (tbl.rollsMax - tbl.rollsMin + 1))) * mod));
     const entries = tbl.items.map(it => ({ val: it, w: it.weight }));
-
     for (let i = 0; i < rolls; i++) {
       const picked = weightedPick(entries, rng);
       const qty = picked.qtyMin + Math.floor(rng() * (picked.qtyMax - picked.qtyMin + 1));
       spawnWorldItem(picked, qty, vending.pos.x - 1.1 - rng() * 0.85, 0, vending.pos.z + (rng() - 0.5) * 1.4);
     }
-
     triggerNoiseWave(vending.pos, method === 'smash' ? 18 : 11, method === 'smash' ? '자판기 파손 소음' : '자판기 강제개방 소음');
     showToast(`자판기 ${method === 'smash' ? '파손' : '강제개방'}! 아이템 ${rolls}개 드롭됨`);
   }
@@ -895,24 +967,21 @@
   }
 
   function buildConvenienceStore() {
-    const storeW = STORE_MAX_X - STORE_MIN_X;
-    const storeD = STORE_HALF_Z * 2;
+    const storeW = STORE_MAX_X - STORE_MIN_X, storeD = STORE_HALF_Z * 2;
     const centerX = (STORE_MIN_X + STORE_MAX_X) / 2;
 
     const sFloor = new THREE.Mesh(
       new THREE.PlaneGeometry(storeW, storeD),
       new THREE.MeshStandardMaterial({ map: makeGridTexture('#d1d5db', '#9ca3af', 10, 10), roughness: 0.72 })
     );
-    sFloor.rotation.x = -Math.PI / 2;
-    sFloor.position.set(centerX, 0, 0);
+    sFloor.rotation.x = -Math.PI / 2; sFloor.position.set(centerX, 0, 0);
     scene.add(sFloor);
 
     const sCeil = new THREE.Mesh(
       new THREE.PlaneGeometry(storeW, storeD),
       new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.9 })
     );
-    sCeil.rotation.x = Math.PI / 2;
-    sCeil.position.set(centerX, STORE_HEIGHT, 0);
+    sCeil.rotation.x = Math.PI / 2; sCeil.position.set(centerX, STORE_HEIGHT, 0);
     scene.add(sCeil);
 
     const storeLight = new THREE.PointLight(0xe0f2fe, 0.95, 22);
@@ -949,12 +1018,10 @@
 
     function addBoxObstacle(cx, cz, sx, sy, sz, color, label) {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), new THREE.MeshStandardMaterial({ color, roughness: 0.7 }));
-      mesh.position.set(cx, sy / 2, cz);
-      mesh.userData.isBlocker = true;
+      mesh.position.set(cx, sy / 2, cz); mesh.userData.isBlocker = true;
       scene.add(mesh); wallOccluders.push(mesh);
       obstacles.push({ minX: cx - sx / 2, maxX: cx + sx / 2, minZ: cz - sz / 2, maxZ: cz + sz / 2, label });
     }
-
     addBoxObstacle(21.8, -0.5, 1.05, 0.96, 4.6, 0x475569, 'counter');
     addBoxObstacle(16.2, -3.2, 4.2, 1.75, 0.85, 0x64748b, 'shelf-north');
     addBoxObstacle(16.2, 1.4, 4.2, 1.75, 0.85, 0x64748b, 'shelf-mid');
@@ -963,7 +1030,11 @@
   }
   buildConvenienceStore();
 
-  function spawnStoreLootBySeed() {
+  function spawnStartKnivesAndStoreLoot() {
+    // 시작 테이블 위 근접 칼 2종 배치
+    spawnWorldItem({ id: 'kitchen_knife', name: MELEE_CONFIG_PATCH.meleeWeapons.kitchen_knife.name, category: 'melee', massKg: MELEE_CONFIG_PATCH.meleeWeapons.kitchen_knife.massKg }, 1, -2.25, 0.86, 5.2);
+    spawnWorldItem({ id: 'sashimi_knife', name: MELEE_CONFIG_PATCH.meleeWeapons.sashimi_knife.name, category: 'melee', massKg: MELEE_CONFIG_PATCH.meleeWeapons.sashimi_knife.massKg }, 1, -1.55, 0.86, 5.2);
+
     const storeTbl = LOOT_TABLES.convenienceStore;
     const rollZone = (zoneKey, seed) => {
       const rng = mulberry32(seed);
@@ -991,15 +1062,13 @@
     vending.glassMesh.material.color.setHex(0x7dd3fc); vending.glassMesh.material.emissiveIntensity = 0.45;
     vending.screenMesh.material.color.setHex(0xfef08a); vending.screenMesh.material.emissiveIntensity = 0.6;
     vending.glassMesh.rotation.z = 0;
-
     doorState.isOpen = false; doorState.angle = 0; doorPivot.rotation.y = 0;
-    spawnStoreLootBySeed();
+    spawnStartKnivesAndStoreLoot();
   }
 
   function resolveRoomAndObstacles(pos, radius) {
     const inDoorZ = Math.abs(pos.z) <= DOOR_HALF_W - radius;
     const passable = isDoorPassable();
-
     if (pos.x < STORE_MIN_X) {
       pos.x = Math.max(-ROOM_HALF + radius, pos.x);
       pos.z = Math.max(-ROOM_HALF + radius, Math.min(ROOM_HALF - radius, pos.z));
@@ -1009,10 +1078,7 @@
       pos.z = Math.max(-STORE_HALF_Z + radius, Math.min(STORE_HALF_Z - radius, pos.z));
       if (!inDoorZ || !passable) pos.x = Math.max(STORE_MIN_X + radius, pos.x);
     }
-
-    if (Math.abs(pos.x - STORE_MIN_X) < radius) {
-      pos.z = Math.max(-DOOR_HALF_W + radius, Math.min(DOOR_HALF_W - radius, pos.z));
-    }
+    if (Math.abs(pos.x - STORE_MIN_X) < radius) pos.z = Math.max(-DOOR_HALF_W + radius, Math.min(DOOR_HALF_W - radius, pos.z));
 
     for (let i = 0; i < obstacles.length; i++) {
       const b = obstacles[i];
@@ -1022,10 +1088,8 @@
       const dSq = dx * dx + dz * dz;
       if (dSq < radius * radius) {
         const d = Math.sqrt(dSq);
-        if (d > 0.0001) {
-          pos.x += (dx / d) * (radius - d);
-          pos.z += (dz / d) * (radius - d);
-        } else {
+        if (d > 0.0001) { pos.x += (dx / d) * (radius - d); pos.z += (dz / d) * (radius - d); }
+        else {
           const pl = Math.abs(pos.x - b.minX), pr = Math.abs(b.maxX - pos.x);
           const pt = Math.abs(pos.z - b.minZ), pb = Math.abs(b.maxZ - pos.z);
           const m = Math.min(pl, pr, pt, pb);
@@ -1039,7 +1103,7 @@
   }
 
   // =========================================================================
-  // 3-C. 1인칭 총기 뷰모델 (gunViewModel — 비무장 시 visible = false)
+  // 3-C. 1인칭 뷰모델 3종 (권총 / 가정용 식칼 / 사시미칼) — 엄격 분리
   // =========================================================================
   const gunViewModel = new THREE.Group();
   const vmMatDark = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.55 });
@@ -1048,31 +1112,47 @@
   const vmSlide = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.048, 0.30), vmMatSlide);
   vmSlide.position.set(0, 0.048, 0);
   const vmBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.14, 10), new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.85 }));
-  vmBarrel.rotation.x = Math.PI / 2;
-  vmBarrel.position.set(0, 0.048, -0.18);
+  vmBarrel.rotation.x = Math.PI / 2; vmBarrel.position.set(0, 0.048, -0.18);
   const vmGrip = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.13, 0.075), vmMatDark);
-  vmGrip.position.set(0, -0.075, 0.10);
-  vmGrip.rotation.x = 0.22;
+  vmGrip.position.set(0, -0.075, 0.10); vmGrip.rotation.x = 0.22;
   const vmSight = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.018, 0.012), new THREE.MeshBasicMaterial({ color: 0x4ade80 }));
   vmSight.position.set(0, 0.078, -0.13);
-
-  const muzzleFlash = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.08, 0),
-    new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.9 })
-  );
-  muzzleFlash.position.set(0, 0.048, -0.29);
-  muzzleFlash.visible = false;
+  const muzzleFlash = new THREE.Mesh(new THREE.OctahedronGeometry(0.08, 0), new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.9 }));
+  muzzleFlash.position.set(0, 0.048, -0.29); muzzleFlash.visible = false;
   const muzzleLight = new THREE.PointLight(0xfbbf24, 2.2, 6);
-  muzzleLight.position.set(0, 0.05, -0.32);
-  muzzleLight.visible = false;
-
+  muzzleLight.position.set(0, 0.05, -0.32); muzzleLight.visible = false;
   gunViewModel.position.set(0.24, -0.22, -0.44);
   gunViewModel.add(vmReceiver, vmSlide, vmBarrel, vmGrip, vmSight, muzzleFlash, muzzleLight);
   camera.add(gunViewModel);
+
+  // 가정용 식칼 뷰모델 (18cm, 넓고 두꺼운 칼날)
+  const kitchenKnifeVM = new THREE.Group();
+  const kBladeMat = new THREE.MeshStandardMaterial({ color: 0xdbeafe, metalness: 0.85, roughness: 0.22 });
+  const kBlade = new THREE.Mesh(new THREE.BoxGeometry(0.010, 0.068, 0.30), kBladeMat);
+  kBlade.position.set(0, 0.01, -0.19);
+  const kHandle = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.036, 0.14), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 }));
+  kHandle.position.set(0, -0.005, 0.03);
+  kitchenKnifeVM.position.set(0.27, -0.22, -0.40);
+  kitchenKnifeVM.add(kBlade, kHandle);
+  kitchenKnifeVM.visible = false;
+  camera.add(kitchenKnifeVM);
+
+  // 사시미칼 뷰모델 (27cm, 길고 얇은 칼날 + 원목 손잡이)
+  const sashimiKnifeVM = new THREE.Group();
+  const sBladeMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, metalness: 0.92, roughness: 0.14 });
+  const sBlade = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.030, 0.46), sBladeMat);
+  sBlade.position.set(0, 0.005, -0.27);
+  const sHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.015, 0.16, 8), new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.72 }));
+  sHandle.rotation.x = Math.PI / 2; sHandle.position.set(0, 0, 0.04);
+  sashimiKnifeVM.position.set(0.28, -0.22, -0.40);
+  sashimiKnifeVM.add(sBlade, sHandle);
+  sashimiKnifeVM.visible = false;
+  camera.add(sashimiKnifeVM);
+
   scene.add(camera);
 
   // =========================================================================
-  // 4. 감염체 군집 (6~15체, 부위별 3중 히트박스, 경직 쿨타임 & 사운드 타이머)
+  // 4. 감염체 군집 (HEAD / NECK / SPINE / BODY 히트박스 + 목 절단 게이지)
   // =========================================================================
   const zombies = [];
   let zombieHitboxes = [];
@@ -1084,11 +1164,13 @@
 
     const bodyMat = new THREE.MeshStandardMaterial({ color: 0x5c6b57, roughness: 0.8 });
     const headMat = new THREE.MeshStandardMaterial({ color: 0x7c8a72, roughness: 0.75 });
+    const neckMat = new THREE.MeshStandardMaterial({ color: 0x6b705c, roughness: 0.78 });
     const spineMat = new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.5 });
 
     const z = {
       root, rig, headMesh: null, spineMesh: null, torsoMesh: null,
       state: 'CHASE', paralyzed: false,
+      neckSever: 0,           // 베기/찌르기 목 절단 누적 (100 도달 시 절단·무력화)
       staggerTimer: 0, staggerCooldown: 0,
       knockbackVel: new THREE.Vector3(),
       biteCooldown: 0.8 + Math.random() * 1.2,
@@ -1107,13 +1189,14 @@
       return m;
     };
 
-    z.torsoMesh = addPart(new THREE.BoxGeometry(0.52, 0.76, 0.28), bodyMat, [0, 1.18, 0], 'BODY');
-    addPart(new THREE.BoxGeometry(0.18, 0.68, 0.18), bodyMat, [-0.36, 1.16, 0.08], 'BODY');
-    addPart(new THREE.BoxGeometry(0.18, 0.68, 0.18), bodyMat, [0.36, 1.16, 0.08], 'BODY');
+    z.torsoMesh = addPart(new THREE.BoxGeometry(0.52, 0.74, 0.28), bodyMat, [0, 1.16, 0], 'BODY');
+    addPart(new THREE.BoxGeometry(0.18, 0.68, 0.18), bodyMat, [-0.36, 1.15, 0.08], 'BODY');
+    addPart(new THREE.BoxGeometry(0.18, 0.68, 0.18), bodyMat, [0.36, 1.15, 0.08], 'BODY');
     addPart(new THREE.BoxGeometry(0.20, 0.78, 0.20), bodyMat, [-0.14, 0.40, 0], 'BODY');
     addPart(new THREE.BoxGeometry(0.20, 0.78, 0.20), bodyMat, [0.14, 0.40, 0], 'BODY');
-    z.spineMesh = addPart(new THREE.BoxGeometry(0.18, 0.64, 0.14), spineMat, [0, 1.22, -0.17], 'SPINE');
-    z.headMesh = addPart(new THREE.BoxGeometry(0.32, 0.34, 0.32), headMat, [0, 1.75, 0.02], 'HEAD');
+    z.spineMesh = addPart(new THREE.BoxGeometry(0.18, 0.62, 0.14), spineMat, [0, 1.20, -0.17], 'SPINE');
+    addPart(new THREE.CylinderGeometry(0.09, 0.10, 0.14, 8), neckMat, [0, 1.57, 0.01], 'NECK');
+    z.headMesh = addPart(new THREE.BoxGeometry(0.32, 0.34, 0.32), headMat, [0, 1.78, 0.02], 'HEAD');
 
     root.position.copy(spawnPos);
     scene.add(root);
@@ -1122,9 +1205,7 @@
 
   function spawnZombieSwarm(count = zombieTargetCount) {
     for (let i = 0; i < zombies.length; i++) scene.remove(zombies[i].root);
-    zombies.length = 0;
-    zombieHitboxes = [];
-
+    zombies.length = 0; zombieHitboxes = [];
     const presets = [
       new THREE.Vector3(-4.5, 0, -6.2), new THREE.Vector3(0.0, 0, -6.8), new THREE.Vector3(4.2, 0, -6.0),
       new THREE.Vector3(-6.2, 0, -2.5), new THREE.Vector3(3.0, 0, -2.8),
@@ -1136,10 +1217,9 @@
     const capped = Math.max(ZOMBIE_MIN, Math.min(ZOMBIE_MAX, count));
     for (let i = 0; i < capped; i++) zombies.push(createZombieInstance(presets[i % presets.length]));
     document.getElementById('z-target-lbl').textContent = String(capped);
-    showToast(`감염체 군집 ${capped}체 스폰 완료 (회색 룸 · 편의점 분산)`);
+    showToast(`감염체 군집 ${capped}체 스폰 완료`);
   }
 
-  // 혈액 & 스파크 파티클 풀
   const particles = [];
   const pGeo = new THREE.BoxGeometry(0.05, 0.05, 0.05);
   const bloodMat = new THREE.MeshBasicMaterial({ color: 0x991b1b });
@@ -1161,19 +1241,14 @@
       particles.push({ mesh: m, vel: v, life: 0.55 + Math.random() * 0.35 });
     }
   }
-
   function spawnBulletDecal(pos) {
-    if (bulletDecals.length > 28) {
-      scene.remove(bulletDecals.shift());
-    }
+    if (bulletDecals.length > 28) scene.remove(bulletDecals.shift());
     const d = new THREE.Mesh(decalGeo, decalMat);
-    d.position.copy(pos);
-    scene.add(d);
-    bulletDecals.push(d);
+    d.position.copy(pos); scene.add(d); bulletDecals.push(d);
   }
 
   // =========================================================================
-  // 5. 플레이어 상태, 인벤토리, 퀵슬롯 & 귀 기울이기 상태
+  // 5. 플레이어 상태, 칼 인스턴스, 인벤토리 & 퀵슬롯
   // =========================================================================
   const MAX_INV_SLOTS = 12;
   const MAX_INV_WEIGHT = 8.0;
@@ -1182,8 +1257,16 @@
   const player = {
     pos: new THREE.Vector3(0, EYE_HEIGHT, 6.2),
     yaw: 0, pitch: 0,
-    activeSlot: 1,          // 1: 무기(뷰모델 표시), 2~5: 아이템/비무장(뷰모델 숨김)
-    ammo: 15, maxAmmo: 15, reserveAmmo: 45,
+    activeSlot: 1,          // 1=권총, 2=식칼/사시미칼, 3~6=아이템/비무장
+    equippedMeleeId: null,  // 'kitchen_knife' | 'sashimi_knife' | null
+    meleeOwned: {},         // { kitchen_knife: { durability, sharpness, blood, stuck, broken }, ... }
+    meleeAnim: { type: null, t: 0, dur: 0.28 },
+    extractTimer: 0,
+    fireHoldStart: 0,
+    isChargingAttack: false,
+    ammo: MELEE_CONFIG_PATCH.policePistolEarlyBalance.startMagAmmo,
+    maxAmmo: 15,
+    reserveAmmo: MELEE_CONFIG_PATCH.policePistolEarlyBalance.startReserveAmmo,
     fireMode: 'SEMI',
     fireHeld: false,
     reloadTimer: 0, fireCooldown: 0, shoveCooldown: 0,
@@ -1194,19 +1277,74 @@
     hunger: 80, thirst: 75, heat: 35, cold: 20, stamina: 100, bpm: 72,
     staminaBoostTimer: 0, bleedRateMult: 1.0,
     inventory: [],
-    infection: {
-      state: 'NONE', tourniquetWindow: 0, tourniquetApplied: false,
-      mutationSecLeft: 0, amputationSecLeft: 0, ruleDesc: '정상 (감염 징후 없음)'
-    }
+    infection: { state: 'NONE', tourniquetWindow: 0, tourniquetApplied: false, mutationSecLeft: 0, amputationSecLeft: 0, ruleDesc: '정상 (감염 징후 없음)' }
   };
 
+  function getActiveKnifeState() {
+    if (!player.equippedMeleeId) return null;
+    return player.meleeOwned[player.equippedMeleeId] || null;
+  }
+
+  function updateViewmodelVisibility() {
+    const isGun = player.activeSlot === 1;
+    const isKitchen = player.activeSlot === 2 && player.equippedMeleeId === 'kitchen_knife';
+    const isSashimi = player.activeSlot === 2 && player.equippedMeleeId === 'sashimi_knife';
+    gunViewModel.visible = isGun;
+    kitchenKnifeVM.visible = isKitchen;
+    sashimiKnifeVM.visible = isSashimi;
+
+    // 칼 파손/혈흔 시각 반영
+    const ks = player.meleeOwned.kitchen_knife;
+    if (ks) {
+      kBlade.scale.z = ks.broken ? 0.35 : 1.0;
+      kBladeMat.color.setHex(ks.blood > 40 ? 0xa35555 : 0xdbeafe);
+    }
+    const ss = player.meleeOwned.sashimi_knife;
+    if (ss) {
+      sBlade.scale.z = ss.broken ? 0.30 : 1.0;
+      sBladeMat.color.setHex(ss.blood > 40 ? 0xa35555 : 0xf1f5f9);
+    }
+  }
+
   function getInventoryWeight() {
-    return player.inventory.reduce((sum, it) => sum + (it.massKg || 0.1) * (it.qty || 1), 0);
+    const invW = player.inventory.reduce((sum, it) => sum + (it.massKg || 0.1) * (it.qty || 1), 0);
+    const meleeW = Object.keys(player.meleeOwned).reduce((s, id) => s + MELEE_CONFIG_PATCH.meleeWeapons[id].massKg, 0);
+    return invW + meleeW;
+  }
+
+  function acquireMeleeKnife(id) {
+    const cfg = MELEE_CONFIG_PATCH.meleeWeapons[id];
+    if (!cfg) return false;
+    if (player.meleeOwned[id]) {
+      player.equippedMeleeId = id;
+      selectQuickslot(2, false);
+      return true;
+    }
+    if (getInventoryWeight() + cfg.massKg > MAX_INV_WEIGHT + 0.001) {
+      showToast(`가방 무게 초과 (${getInventoryWeight().toFixed(2)}/${MAX_INV_WEIGHT.toFixed(1)}kg)`);
+      return false;
+    }
+    player.meleeOwned[id] = {
+      id,
+      durability: cfg.maxDurability,
+      maxDurability: cfg.maxDurability,
+      sharpness: 100,
+      blood: 0,
+      stuck: false,
+      broken: false
+    };
+    player.equippedMeleeId = id;
+    playKnifeSound('swing');
+    selectQuickslot(2, false);
+    showToast(`${cfg.name} (${cfg.bladeLengthCm}cm) 획득 및 장착! 탭: 베기 / 0.3초 홀드: 찌르기`);
+    renderInventoryUI();
+    return true;
   }
 
   function addItemToInventory(itemDef, qty = 1) {
+    if (itemDef.category === 'melee') return acquireMeleeKnife(itemDef.id);
     if (itemDef.id === 'ammo_pack') {
-      const add = (itemDef.effects?.reserveAmmo || 15) * qty;
+      const add = (itemDef.effects?.reserveAmmo || 3) * qty;
       player.reserveAmmo += add;
       showToast(`${itemDef.name} 획득 · 예비 탄약 +${add}`);
       renderInventoryUI();
@@ -1220,10 +1358,7 @@
     const existing = player.inventory.find(it => it.id === itemDef.id);
     if (existing) existing.qty += qty;
     else {
-      if (player.inventory.length >= MAX_INV_SLOTS) {
-        showToast(`가방 슬롯 가득 참 (${MAX_INV_SLOTS}/${MAX_INV_SLOTS})`);
-        return false;
-      }
+      if (player.inventory.length >= MAX_INV_SLOTS) { showToast(`가방 슬롯 가득 참`); return false; }
       player.inventory.push({ ...itemDef, qty });
     }
     playTone(620, 0.11, 'triangle', 0.12, 860);
@@ -1236,43 +1371,27 @@
     const it = player.inventory[index];
     if (!it) return false;
     const fx = it.effects || {};
-
     if (it.id === 'tourniquet') {
-      if (player.infection.tourniquetWindow <= 0) {
-        showToast('교상 직후 20초 이내에만 전술 지혈대를 사용할 수 있습니다.');
-        return false;
-      }
-      applyTourniquet(true);
-      it.qty--;
+      if (player.infection.tourniquetWindow <= 0) { showToast('교상 후 20초 이내에만 사용 가능합니다.'); return false; }
+      applyTourniquet(true); it.qty--;
     } else if (it.id === 'bio_gel') {
-      player.bleedRateMult = 0.5;
-      showToast('바이오-액티브 연고 적용 (지혈 효과 / 잠재 리스크)');
-      it.qty--;
+      player.bleedRateMult = 0.5; showToast('바이오-액티브 연고 적용 (지혈 / 잠재 리스크)'); it.qty--;
     } else if (it.id === 'bandage_gauze') {
-      player.bleedRateMult = Math.min(player.bleedRateMult, fx.bleedRateMult || 0.75);
-      showToast('소독거즈/압박붕대 적용 (출혈률 완화)');
-      it.qty--;
+      player.bleedRateMult = Math.min(player.bleedRateMult, fx.bleedRateMult || 0.75); showToast('소독거즈/압박붕대 적용'); it.qty--;
     } else if (it.category === 'drink') {
       player.thirst = Math.min(100, player.thirst + (fx.thirst || 25));
       if (fx.tempDelta) player.heat = Math.max(0, player.heat + fx.tempDelta * 10);
       if (fx.staminaRegenMult) player.staminaBoostTimer = fx.durationSec || 180;
-      showToast(`${it.name} 섭취 · 갈증 +${fx.thirst || 25}%`);
-      it.qty--;
+      showToast(`${it.name} 섭취 · 갈증 +${fx.thirst || 25}%`); it.qty--;
     } else if (it.category === 'food' || it.id === 'expired_junk') {
       player.hunger = Math.min(100, player.hunger + (fx.hunger || 10));
       if (fx.thirst) player.thirst = Math.max(0, Math.min(100, player.thirst + fx.thirst));
       if (fx.heartRateDelta) player.bpm = Math.min(190, player.bpm + fx.heartRateDelta);
       if (fx.giIllnessChance && Math.random() < fx.giIllnessChance) {
-        player.thirst = Math.max(0, player.thirst - 12);
-        showToast(`${it.name} 섭취 · 복통/탈수 유발!`);
-      } else {
-        showToast(`${it.name} 섭취 · 허기 +${fx.hunger || 10}%`);
-      }
+        player.thirst = Math.max(0, player.thirst - 12); showToast(`${it.name} 섭취 · 복통/탈수 유발!`);
+      } else showToast(`${it.name} 섭취 · 허기 +${fx.hunger || 10}%`);
       it.qty--;
-    } else {
-      showToast(`${it.name}은(는) 사용할 수 없습니다.`);
-      return false;
-    }
+    } else { showToast(`${it.name}은(는) 사용할 수 없습니다.`); return false; }
 
     if (it.qty <= 0) player.inventory.splice(index, 1);
     playTone(540, 0.1, 'sine', 0.11, 740);
@@ -1290,40 +1409,57 @@
     renderInventoryUI();
   }
 
-  // [버그 수정 2] 퀵슬롯 2~5 선택 시 총기 뷰모델(gunViewModel.visible = false) 완전 숨김
-  function selectQuickslot(slotNum) {
-    player.activeSlot = slotNum;
-    gunViewModel.visible = (slotNum === 1);
+  function selectQuickslot(slotNum, allowKnifeCycle = true) {
+    const ownedKnives = Object.keys(player.meleeOwned);
+    if (slotNum === 2) {
+      if (ownedKnives.length === 0) {
+        player.activeSlot = 2;
+        updateViewmodelVisibility();
+        showToast('보유한 칼 없음 — 시작 테이블에서 식칼/사시미칼을 주우세요');
+      } else {
+        if (allowKnifeCycle && player.activeSlot === 2 && ownedKnives.length > 1) {
+          const curIdx = ownedKnives.indexOf(player.equippedMeleeId);
+          player.equippedMeleeId = ownedKnives[(curIdx + 1) % ownedKnives.length];
+        } else if (!player.equippedMeleeId) {
+          player.equippedMeleeId = ownedKnives[0];
+        }
+        player.activeSlot = 2;
+        updateViewmodelVisibility();
+        const cfg = MELEE_CONFIG_PATCH.meleeWeapons[player.equippedMeleeId];
+        showToast(`${cfg.name} (${cfg.bladeLengthCm}cm) 장착${ownedKnives.length > 1 ? ' · [2] 재입력 시 교체' : ''}`);
+      }
+    } else {
+      player.activeSlot = slotNum;
+      updateViewmodelVisibility();
+      if (slotNum === 1) {
+        showToast(`경찰 권총 (${player.ammo}/${player.reserveAmmo})`);
+      } else if (slotNum === 3) {
+        const idx = player.inventory.findIndex(it => it.id === 'tourniquet');
+        if (idx >= 0) useInventoryItem(idx);
+        else if (player.infection.tourniquetWindow > 0) applyTourniquet(false);
+        else showToast('비무장/지혈대 슬롯 (지혈대 없음)');
+      } else if (slotNum === 4) {
+        const idx = player.inventory.findIndex(it => it.id === 'bio_gel' || it.id === 'bandage_gauze');
+        if (idx >= 0) useInventoryItem(idx);
+        else showToast('비무장/연고 슬롯 (연고·붕대 없음)');
+      } else if (slotNum === 5) {
+        const idx = player.inventory.findIndex(it => it.category === 'drink');
+        if (idx >= 0) useInventoryItem(idx);
+        else showToast('비무장/생수 슬롯 (생수 없음)');
+      } else if (slotNum === 6) {
+        const idx = player.inventory.findIndex(it => it.category === 'food' || it.id === 'expired_junk');
+        if (idx >= 0) useInventoryItem(idx);
+        else showToast('비무장/식량 슬롯 (식량 없음)');
+      }
+    }
     document.querySelectorAll('.q-slot').forEach(el => el.classList.remove('active-slot'));
     document.getElementById(`qs-${slotNum}`)?.classList.add('active-slot');
-
-    if (slotNum === 1) {
-      if (player.jamState) showToast(`무기 장착 (${player.jamState.name} — [R] 클리어)`);
-      else showToast(`M9A3 9mm 장착 (${player.ammo}/${player.reserveAmmo})`);
-      return;
-    }
-    if (slotNum === 2) {
-      const idx = player.inventory.findIndex(it => it.id === 'tourniquet');
-      if (idx >= 0) useInventoryItem(idx);
-      else if (player.infection.tourniquetWindow > 0) applyTourniquet(false);
-      else showToast('비무장/지혈대 슬롯 (지혈대 없음 · [1] 무기 장착)');
-    } else if (slotNum === 3) {
-      const idx = player.inventory.findIndex(it => it.id === 'bio_gel' || it.id === 'bandage_gauze');
-      if (idx >= 0) useInventoryItem(idx);
-      else showToast('비무장/연고 슬롯 (연고·붕대 없음 · [1] 무기 장착)');
-    } else if (slotNum === 4) {
-      const idx = player.inventory.findIndex(it => it.category === 'drink');
-      if (idx >= 0) useInventoryItem(idx);
-      else showToast('비무장/생수 슬롯 (생수 없음 · [1] 무기 장착)');
-    } else if (slotNum === 5) {
-      const idx = player.inventory.findIndex(it => it.category === 'food' || it.id === 'expired_junk');
-      if (idx >= 0) useInventoryItem(idx);
-      else showToast('비무장/식량 슬롯 (식량 없음 · [1] 무기 장착)');
-    }
   }
 
   function initStarterInventory() {
     player.inventory = [];
+    player.meleeOwned = {};
+    player.equippedMeleeId = null;
     addItemToInventory(LOOT_TABLES.convenienceStore.items.tourniquet, 1);
     addItemToInventory(LOOT_TABLES.vendingMachine.items[0], 1);
   }
@@ -1336,7 +1472,7 @@
     camera.fov = player.gasMaskOn ? 65 : 75;
     camera.updateProjectionMatrix();
     playTone(player.gasMaskOn ? 280 : 420, 0.14, 'sine', 0.12, player.gasMaskOn ? 160 : 240);
-    showToast(player.gasMaskOn ? '양안형 MOPP-4 착용 (비말 차단 / 근접 시야 보정)' : 'MOPP-4 방독면 해제');
+    showToast(player.gasMaskOn ? '양안형 MOPP-4 착용 (근접 비말 차단)' : 'MOPP-4 방독면 해제');
   }
 
   function toggleInventory(forceVal = null) {
@@ -1353,12 +1489,27 @@
   function renderInventoryUI() {
     const list = document.getElementById('inv-list');
     const cap = document.getElementById('inv-cap');
-    cap.textContent = `슬롯 ${player.inventory.length}/${MAX_INV_SLOTS} · 무게 ${getInventoryWeight().toFixed(2)} / ${MAX_INV_WEIGHT.toFixed(1)} kg`;
-    if (!player.inventory.length) {
-      list.innerHTML = `<div class="inv-empty">가방이 비어 있습니다. 자판기 또는 편의점을 탐색하세요.</div>`;
+    const totalSlots = player.inventory.length + Object.keys(player.meleeOwned).length;
+    cap.textContent = `슬롯 ${totalSlots}/${MAX_INV_SLOTS} · 무게 ${getInventoryWeight().toFixed(2)} / ${MAX_INV_WEIGHT.toFixed(1)} kg`;
+    list.innerHTML = '';
+
+    Object.keys(player.meleeOwned).forEach(id => {
+      const st = player.meleeOwned[id];
+      const cfg = MELEE_CONFIG_PATCH.meleeWeapons[id];
+      const row = document.createElement('div');
+      row.className = 'inv-item';
+      row.innerHTML = `
+        <div><strong>${cfg.name} (${cfg.bladeLengthCm}cm)</strong>${st.broken ? ' [파손]' : ''}
+          <div class="inv-meta">내구 ${Math.round(st.durability)}/${cfg.maxDurability} · 예리 ${Math.round(st.sharpness)}% · ${cfg.massKg}kg</div>
+        </div>
+        <div class="inv-actions"><button class="inv-btn" data-equip-knife="${id}" type="button">장착</button></div>`;
+      list.appendChild(row);
+    });
+
+    if (!player.inventory.length && !Object.keys(player.meleeOwned).length) {
+      list.innerHTML = `<div class="inv-empty">가방이 비어 있습니다.</div>`;
       return;
     }
-    list.innerHTML = '';
     player.inventory.forEach((it, idx) => {
       const row = document.createElement('div');
       row.className = 'inv-item';
@@ -1370,6 +1521,11 @@
         </div>`;
       list.appendChild(row);
     });
+    list.querySelectorAll('[data-equip-knife]').forEach(btn => btn.addEventListener('click', () => {
+      player.equippedMeleeId = btn.dataset.equipKnife;
+      selectQuickslot(2, false);
+      toggleInventory(false);
+    }));
     list.querySelectorAll('[data-use]').forEach(btn => btn.addEventListener('click', () => useInventoryItem(Number(btn.dataset.use))));
     list.querySelectorAll('[data-drop]').forEach(btn => btn.addEventListener('click', () => dropInventoryItem(Number(btn.dataset.drop))));
   }
@@ -1381,18 +1537,30 @@
       if (Math.random() < prob) {
         player.jamState = m;
         playTone(420, 0.06, 'square', 0.15, 220);
-        showToast(`기능 고장: ${m.name} (${m.hudCue}) — [R] 클리어 / 근접 시 밀치기 가능`);
+        showToast(`기능 고장: ${m.name} (${m.hudCue}) — [R] 클리어`);
         return true;
       }
     }
     return false;
   }
 
-  function triggerReloadOrClear(forceReset = false) {
+  // R 키 / btn_reload_clear: 뼈 끼임 빼내기(EXTRACT) > 총기 고장 복구 > 탄창 재장전
+  function triggerReloadOrExtract(forceReset = false) {
     if (forceReset || player.infection.state === 'MUTATED') { resetAllState(); return; }
+
+    // 1) 칼 뼈 끼임 빼내기(EXTRACT) 최우선
+    const ks = getActiveKnifeState();
+    if (player.activeSlot === 2 && ks && ks.stuck) {
+      if (player.extractTimer > 0) return;
+      const cfg = MELEE_CONFIG_PATCH.meleeWeapons[ks.id];
+      player.extractTimer = cfg.extractTimeSec;
+      playKnifeSound('extract');
+      showToast(`뼈에서 ${cfg.name} 빼내는 중... (${cfg.extractTimeSec}s)`);
+      return;
+    }
+
     if (player.activeSlot !== 1) selectQuickslot(1);
     if (player.reloadTimer > 0) return;
-
     if (player.jamState) {
       player.reloadTimer = player.jamState.clearTimeSec;
       playTone(260, 0.15, 'triangle', 0.14, 150);
@@ -1400,7 +1568,7 @@
       return;
     }
     if (player.ammo >= player.maxAmmo) return;
-    if (player.reserveAmmo <= 0) { showToast('예비 탄약 없음! 편의점에서 탄약을 확보하세요.'); return; }
+    if (player.reserveAmmo <= 0) { showToast('예비 탄약 없음! 칼(슬롯 2)을 주력으로 사용하세요.'); return; }
     player.reloadTimer = 1.2;
     playTone(300, 0.12, 'triangle', 0.1, 180);
     showToast('재장전 중...');
@@ -1409,9 +1577,11 @@
   function resetAllState() {
     player.pos.set(0, EYE_HEIGHT, 6.2);
     player.yaw = 0; player.pitch = 0;
-    player.activeSlot = 1; gunViewModel.visible = true;
-    player.ammo = 15; player.reserveAmmo = 45; player.fireMode = 'SEMI';
-    player.reloadTimer = 0; player.fireCooldown = 0; player.shoveCooldown = 0;
+    player.activeSlot = 1;
+    player.ammo = MELEE_CONFIG_PATCH.policePistolEarlyBalance.startMagAmmo;
+    player.reserveAmmo = MELEE_CONFIG_PATCH.policePistolEarlyBalance.startReserveAmmo;
+    player.fireMode = 'SEMI';
+    player.reloadTimer = 0; player.extractTimer = 0; player.fireCooldown = 0; player.shoveCooldown = 0;
     player.recoil = 0; player.muzzleTimer = 0;
     player.fouling = 0; player.heatWeapon = 0; player.magWear = 0.08; player.jamState = null;
     player.gasMaskOn = false; isListeningAtDoor = false;
@@ -1424,11 +1594,11 @@
     document.getElementById('tourniquet-alert').style.display = 'none';
     toggleInventory(false);
     camera.fov = 75; camera.updateProjectionMatrix();
-    selectQuickslot(1);
     initStarterInventory();
+    selectQuickslot(1);
     resetVendingAndLoot();
     spawnZombieSwarm(zombieTargetCount);
-    showToast('전체 상태 초기화 완료');
+    showToast('전체 상태 초기화 완료 (초기 권총 5/2발 · 테이블에 식칼/사시미칼 배치)');
   }
 
   let currentContext = null;
@@ -1463,37 +1633,30 @@
   }
 
   // =========================================================================
-  // 6. 전투 판정 (문 관통 차단 · 단발 경직 쿨타임 · 근접 밀치기 Shove)
+  // 6. 전투 판정 (권총 + 식칼/사시미칼 베기·찌르기 + 뼈 끼임 + 밀치기)
   // =========================================================================
   const raycaster = new THREE.Raycaster();
   const crosshairEl = document.getElementById('crosshair');
   let toastTimer = 0;
-  function showToast(msg) {
-    const el = document.getElementById('toast');
-    el.textContent = msg; el.style.opacity = '1'; toastTimer = 2.6;
-  }
-  function flashBlood(intensity = 0.75) {
-    const el = document.getElementById('blood-flash');
-    el.style.opacity = String(intensity);
-    setTimeout(() => { el.style.opacity = '0'; }, 180);
-  }
-  function flashCrosshair(cls) {
-    crosshairEl.className = cls;
-    setTimeout(() => { crosshairEl.className = ''; }, 130);
-  }
+  function showToast(msg) { const el = document.getElementById('toast'); el.textContent = msg; el.style.opacity = '1'; toastTimer = 2.6; }
+  function flashBlood(intensity = 0.75) { const el = document.getElementById('blood-flash'); el.style.opacity = String(intensity); setTimeout(() => { el.style.opacity = '0'; }, 180); }
+  function flashCrosshair(cls) { crosshairEl.className = cls; setTimeout(() => { crosshairEl.className = ''; }, 130); }
 
-  function checkCQBDropletExposure(hitPoint) {
-    if (player.pos.distanceTo(hitPoint) > CQB_SPLASH_DIST) return;
-    flashBlood(0.65);
+  function checkCQBDropletExposure(hitPoint, meleeChance = null) {
+    if (meleeChance === null && player.pos.distanceTo(hitPoint) > CQB_SPLASH_DIST) return;
+    flashBlood(meleeChance !== null ? 0.85 : 0.65);
     if (player.gasMaskOn) {
       showToast('근접 혈액 비말 — 양안형 MOPP-4 방독면으로 차단됨');
       return;
     }
-    if (player.infection.state === 'NONE') {
-      player.infection.state = 'DROPLET_INCUBATION';
-      player.infection.mutationSecLeft = (3 + Math.random() * 12) * 3600;
-      player.infection.ruleDesc = '비말 점막 노출 (잠복기 진행 중)';
-      showToast('경고: 방독면 미착용 근접 비말 노출! 감염 잠복기 시작');
+    const prob = meleeChance !== null ? meleeChance : 1.0;
+    if (Math.random() <= prob) {
+      if (player.infection.state === 'NONE') {
+        player.infection.state = 'DROPLET_INCUBATION';
+        player.infection.mutationSecLeft = (3 + Math.random() * 12) * 3600;
+        player.infection.ruleDesc = '비말 점막 노출 (잠복기 진행 중)';
+        showToast('경고: 무마스크 근접 비말 노출! 감염 잠복기 시작');
+      }
     }
   }
 
@@ -1504,47 +1667,40 @@
     const isLaceration = Math.random() < 0.45;
     player.infection.tourniquetWindow = 20.0;
     player.infection.tourniquetApplied = false;
-
     if (isLaceration) {
       player.infection.state = 'BITE_LACERATION';
       player.infection.mutationSecLeft = 180 + Math.random() * 1200;
       player.bpm = Math.min(185, player.bpm + 55);
       player.infection.ruleDesc = '열상 교상(뜯김) — 심박수 급상승 / 고속 변이 (3~5분~6시간)';
-      showToast((forced ? '[테스트] ' : '') + '열상 교상! 20초 내 지혈대(T / 퀵슬롯 2) 적용!');
+      showToast((forced ? '[테스트] ' : '') + '열상 교상! 20초 내 지혈대(T / 퀵슬롯 3) 적용!');
     } else {
       player.infection.state = 'BITE_SIMPLE';
       player.infection.mutationSecLeft = (3 + Math.random() * 69) * 3600;
       player.bpm = Math.min(150, player.bpm + 20);
       player.infection.ruleDesc = '단순 교상(물림) — 잠복기 진행 (3시간~3일)';
-      showToast((forced ? '[테스트] ' : '') + '단순 교상! 20초 내 지혈대(T / 퀵슬롯 2) 적용!');
+      showToast((forced ? '[테스트] ' : '') + '단순 교상! 20초 내 지혈대(T / 퀵슬롯 3) 적용!');
     }
   }
 
   function applyTourniquet(fromInventory = false) {
-    if (player.infection.tourniquetWindow <= 0) {
-      showToast('교상 후 20초 지혈 프로토콜 시간이 아닙니다.');
-      return;
-    }
-    player.infection.tourniquetWindow = 0;
-    player.infection.tourniquetApplied = true;
-    player.infection.state = 'AMPUTATION_PENDING';
-    player.infection.amputationSecLeft = 2 * 3600;
+    if (player.infection.tourniquetWindow <= 0) { showToast('교상 후 20초 지혈 프로토콜 시간이 아닙니다.'); return; }
+    player.infection.tourniquetWindow = 0; player.infection.tourniquetApplied = true;
+    player.infection.state = 'AMPUTATION_PENDING'; player.infection.amputationSecLeft = 2 * 3600;
     player.infection.ruleDesc = '지혈대 적용 완료(상처 5cm 상단) — 확산 정지 / 2시간 이내 절단 대기';
     playTone(520, 0.12, 'triangle', 0.14, 720);
     showToast(`전술 지혈대 적용 완료${fromInventory ? '(가방 소모)' : ''}! 2시간 이내 절단 대기`);
   }
 
-  // [추천 기능 6] 근접 밀치기 (Shove — 비무장·탄창 0·고장 시 CQB 넉백 생존기)
   function performShove() {
     if (player.infection.state === 'MUTATED' || player.shoveCooldown > 0) return;
     if (player.stamina < 10) { showToast('스태미나 부족 — 밀치기 불가'); return; }
     player.shoveCooldown = 0.65;
     player.stamina = Math.max(0, player.stamina - 12);
+    player.bpm = Math.min(190, player.bpm + 6);
     player.recoil = 0.16;
     playTone(88, 0.16, 'triangle', 0.18, 36);
     playNoiseBurst(0.12, 420, 'lowpass', 0.12, 1.0);
 
-    // 자판기 근접 타격도 허용
     raycaster.setFromCamera({ x: 0, y: 0 }, camera);
     raycaster.far = 2.4;
     const vHit = raycaster.intersectObjects(vendingHitboxes, false);
@@ -1554,40 +1710,198 @@
     let pushed = 0;
     for (let i = 0; i < zombies.length; i++) {
       const z = zombies[i];
-      if (z.state === 'DEAD') continue;
-      if (isSeparatedByClosedDoor(player.pos, z.root.position)) continue;
+      if (z.state === 'DEAD' || isSeparatedByClosedDoor(player.pos, z.root.position)) continue;
       const toZ = new THREE.Vector3().subVectors(z.root.position, player.pos).setY(0);
       const dist = toZ.length();
-      if (dist <= 2.65 && dist > 0.01) {
-        const dir = toZ.normalize();
-        if (forward.dot(dir) >= 0.35) {
-          z.state = 'STAGGERED';
-          z.staggerTimer = 0.8;
-          z.knockbackVel.copy(dir.multiplyScalar(6.6));
-          z.flashTimer = 0.2;
-          pushed++;
-        }
+      if (dist <= 2.65 && dist > 0.01 && forward.dot(toZ.clone().normalize()) >= 0.35) {
+        z.state = 'STAGGERED'; z.staggerTimer = 0.8;
+        z.knockbackVel.copy(toZ.normalize().multiplyScalar(6.6));
+        z.flashTimer = 0.2; pushed++;
       }
     }
-    if (pushed > 0) {
-      flashCrosshair('hit-body');
-      showToast(`근접 밀치기(Shove)! 감염체 ${pushed}체 넉백`);
+    if (pushed > 0) { flashCrosshair('hit-body'); showToast(`근접 밀치기(Shove)! 감염체 ${pushed}체 넉백`); }
+  }
+
+  // 칼 내구도/예리도 손상 & 파손 처리
+  function applyKnifeWear(ks, cfg, isBoneOrDoor) {
+    if (ks.broken) return;
+    let loss = isBoneOrDoor ? cfg.durabilityLossBoneOrDoor : cfg.durabilityLossSoftHit;
+    ks.sharpness = Math.max(15, ks.sharpness - (isBoneOrDoor ? 6.5 : 2.5));
+    if (isBoneOrDoor && Math.random() < cfg.chipBreakRiskOnBoneHit) {
+      loss += 14;
+      playKnifeSound('break');
+      showToast(`${cfg.name} 칼날 이 나감! 내구도 급감`);
+    }
+    ks.durability = Math.max(0, ks.durability - loss);
+    if (ks.durability <= 0) {
+      ks.broken = true;
+      playKnifeSound('break');
+      updateViewmodelVisibility();
+      showToast(`경고: ${cfg.name} 파손됨! 짧은 부러진 날/비상 밀치기만 가능`);
     }
   }
 
-  function fireWeapon(isMelee = false) {
-    if (player.infection.state === 'MUTATED') return;
-    if (isMelee) { performShove(); return; }
+  // 근접 칼 공격 (Slash 베기 vs Thrust 정밀 찌르기)
+  function performKnifeAttack(mode) {
+    const ks = getActiveKnifeState();
+    if (!ks) { performShove(); return; }
+    const cfg = MELEE_CONFIG_PATCH.meleeWeapons[ks.id];
+    if (ks.stuck) {
+      showToast(`칼이 뼈에 끼어 있음! [R] 또는 [빼내기] 버튼으로 회수하세요 (위기 시 밀치기 가능)`);
+      return;
+    }
+    if (player.fireCooldown > 0 || player.extractTimer > 0) return;
 
-    // 비무장 / 탄창 0 / 기능 고장 시 근접 거리면 자동으로 밀치기(Shove) 연동
-    if (player.activeSlot !== 1 || player.jamState || player.ammo <= 0) {
-      const nearZombie = zombies.some(z => z.state !== 'DEAD' && !isSeparatedByClosedDoor(player.pos, z.root.position) && Math.hypot(player.pos.x - z.root.position.x, player.pos.z - z.root.position.z) <= 2.6);
-      if (nearZombie) { performShove(); return; }
-      if (player.activeSlot !== 1) { showToast('비무장 상태 — [1] 키로 무기 장착 또는 근접 밀치기'); return; }
-      if (player.jamState) { playTone(420, 0.05, 'square', 0.12, 260); showToast(`격발 불가: ${player.jamState.name} — [R] 클리어`); return; }
-      if (player.ammo <= 0) { playTone(220, 0.05, 'square', 0.08, 180); showToast('탄창 비었음 — [R] 재장전'); return; }
+    const isThrust = mode === 'thrust';
+    const stamCost = isThrust ? cfg.thrustStamina : cfg.slashStamina;
+    if (player.stamina < stamCost) { showToast('스태미나 부족!'); return; }
+
+    player.stamina = Math.max(0, player.stamina - stamCost);
+    player.bpm = Math.min(190, player.bpm + (isThrust ? 9 : 4));
+    player.fireCooldown = isThrust ? cfg.thrustCooldownSec : cfg.slashCooldownSec;
+    player.meleeAnim = { type: isThrust ? 'thrust' : 'slash', t: 0, dur: isThrust ? 0.30 : 0.25 };
+
+    // 저소음 반경 적용 (총성 45m 대비 4.0~4.5m)
+    triggerNoiseWave(player.pos, cfg.noiseRadiusM, 'melee');
+    playKnifeSound('swing');
+
+    const reach = ks.broken ? 0.85 : (cfg.reachM + (isThrust ? cfg.thrustRangeBonusM : cfg.slashRangeBonusM));
+    raycaster.setFromCamera({ x: 0, y: 0 }, camera);
+    raycaster.far = reach;
+
+    const liveHitboxes = zombieHitboxes.filter(m => m.userData.zombie.state !== 'DEAD');
+    const blockers = isDoorPassable() ? wallOccluders : [...wallOccluders, doorMesh];
+    const hits = raycaster.intersectObjects([...blockers, ...liveHitboxes, ...vendingHitboxes], false);
+    if (!hits.length) return;
+
+    const hit = hits[0];
+    // 문/벽 충돌: 관통 차단 + 충돌음 + 칼 내구도 감소
+    if (hit.object.userData.isBlocker) {
+      const normalDir = new THREE.Vector3().subVectors(player.pos, hit.point).normalize();
+      spawnParticles(hit.point, normalDir, sparkMat, 8);
+      playKnifeSound('door_clang');
+      applyKnifeWear(ks, cfg, true);
+      if (hit.object.userData.isDoor) showToast(`닫힌 문에 ${cfg.name} 막힘 — 칼 내구도 손상`);
+      return;
+    }
+    if (hit.object.userData.vending) {
+      playKnifeSound('door_clang');
+      applyKnifeWear(ks, cfg, true);
+      damageVendingMachine(1);
+      return;
     }
 
+    const z = hit.object.userData.zombie;
+    if (!z || z.state === 'DEAD') return;
+    const part = hit.object.userData.hitbox;
+    const dirToPlayer = new THREE.Vector3().subVectors(player.pos, hit.point).normalize();
+    ks.blood = Math.min(100, ks.blood + 24);
+    updateViewmodelVisibility();
+    spawnParticles(hit.point, dirToPlayer, bloodMat, isThrust ? 24 : 16);
+
+    // 근접전 비말 노출 확률 대폭 상승 (MELEE_CONFIG_PATCH 적용)
+    checkCQBDropletExposure(hit.point, cfg.dropletChanceIndoorNoMask);
+
+    // 파손된 칼은 약한 비상 밀치기만 수행
+    if (ks.broken) {
+      playKnifeSound('soft_hit');
+      const pushDir = new THREE.Vector3().subVectors(z.root.position, player.pos).setY(0).normalize();
+      z.knockbackVel.copy(pushDir.multiplyScalar(3.4));
+      if (z.staggerCooldown <= 0) { z.state = 'STAGGERED'; z.staggerTimer = 0.55; z.staggerCooldown = 1.9; }
+      showToast('파손된 칼 — 비상 밀침만 발생');
+      return;
+    }
+
+    const sharpFactor = 0.55 + (ks.sharpness / 100) * 0.45; // 무뎌지면 절단력 하락
+    const dullStuckMult = 1 + (100 - ks.sharpness) / 140;     // 무뎌지면 끼임 확률 증가
+
+    if (isThrust) {
+      // 정밀 찌르기
+      if (part === 'HEAD' && cfg.headThrustLethal) {
+        playKnifeSound('bone_hit');
+        applyKnifeWear(ks, cfg, true);
+        z.state = 'DEAD'; z.headMesh.visible = false;
+        z.rig.rotation.x = -Math.PI / 2; z.rig.position.y = 0.2;
+        flashCrosshair('hit-head');
+        if (!ks.broken && Math.random() < cfg.stuckChanceOnHeadOrTorsoThrust * dullStuckMult) {
+          ks.stuck = true;
+          showToast(`머리 정밀 찌르기 즉사! — 단, 뼈에 ${cfg.name} 끼임 ([R]/빼내기 필요)`);
+        } else {
+          showToast(`HEAD THRUST — 뇌 약점 정밀 관통 즉사!`);
+        }
+      } else if (part === 'SPINE' && cfg.spineThrustParalyze) {
+        playKnifeSound('bone_hit');
+        applyKnifeWear(ks, cfg, true);
+        z.paralyzed = true; z.state = 'CRAWLING'; z.staggerTimer = 0.5;
+        flashCrosshair('hit-spine');
+        showToast('SPINE THRUST — 척수 관통, 하반신 마비!');
+      } else if (part === 'NECK') {
+        playKnifeSound('soft_hit');
+        applyKnifeWear(ks, cfg, false);
+        z.neckSever += cfg.neckSeverPerThrust * sharpFactor;
+        if (z.neckSever >= 100) {
+          z.state = 'DEAD'; z.headMesh.visible = false;
+          z.rig.rotation.x = -Math.PI / 2; z.rig.position.y = 0.2;
+          flashCrosshair('hit-head');
+          showToast('NECK SEVERED — 경추/목 절단 무력화!');
+        } else {
+          flashCrosshair('hit-spine');
+          showToast(`목 찌르기 — 절단 게이지 ${Math.round(z.neckSever)}%`);
+        }
+      } else {
+        // BODY 찌르기: 출혈 피해 0 + 경직 + 뼈 끼임 판정
+        playKnifeSound('bone_hit');
+        applyKnifeWear(ks, cfg, true);
+        const pushDir = new THREE.Vector3().subVectors(z.root.position, player.pos).setY(0).normalize();
+        z.knockbackVel.copy(pushDir.multiplyScalar(4.0));
+        z.flashTimer = 0.25;
+        if (z.staggerCooldown <= 0) { z.state = 'STAGGERED'; z.staggerTimer = 0.7; z.staggerCooldown = 1.9; }
+        flashCrosshair('hit-body');
+        if (!ks.broken && Math.random() < cfg.stuckChanceOnHeadOrTorsoThrust * dullStuckMult) {
+          ks.stuck = true;
+          showToast(`몸통 뼈에 ${cfg.name} 끼임! [R] 또는 [빼내기]로 회수하세요`);
+        } else {
+          showToast('BODY THRUST — 초고속 지혈(피해 0), 경직만 발생');
+        }
+      }
+    } else {
+      // 베기 (Slash)
+      if (part === 'NECK' || part === 'HEAD') {
+        playKnifeSound('soft_hit');
+        applyKnifeWear(ks, cfg, false);
+        z.neckSever += cfg.neckSeverPerSlash * sharpFactor;
+        if (z.neckSever >= 100) {
+          z.state = 'DEAD'; z.headMesh.visible = false;
+          z.rig.rotation.x = -Math.PI / 2; z.rig.position.y = 0.2;
+          flashCrosshair('hit-head');
+          showToast('NECK SEVERED — 목 베기 누적 절단 무력화!');
+        } else {
+          const pushDir = new THREE.Vector3().subVectors(z.root.position, player.pos).setY(0).normalize();
+          z.knockbackVel.copy(pushDir.multiplyScalar(2.8));
+          flashCrosshair('hit-spine');
+          showToast(`목/후두부 베기 — 절단 게이지 ${Math.round(z.neckSever)}%`);
+        }
+      } else {
+        playKnifeSound('soft_hit');
+        applyKnifeWear(ks, cfg, part === 'SPINE');
+        const pushDir = new THREE.Vector3().subVectors(z.root.position, player.pos).setY(0).normalize();
+        z.knockbackVel.copy(pushDir.multiplyScalar(3.6));
+        z.flashTimer = 0.2;
+        if (z.staggerCooldown <= 0) { z.state = 'STAGGERED'; z.staggerTimer = 0.65; z.staggerCooldown = 1.9; }
+        flashCrosshair('hit-body');
+        showToast('BODY SLASH — 출혈 피해 0, 짧은 저지/밀침만 발생');
+      }
+    }
+  }
+
+  function fireGun() {
+    if (player.infection.state === 'MUTATED') return;
+    if (player.jamState || player.ammo <= 0) {
+      const nearZombie = zombies.some(z => z.state !== 'DEAD' && !isSeparatedByClosedDoor(player.pos, z.root.position) && Math.hypot(player.pos.x - z.root.position.x, player.pos.z - z.root.position.z) <= 2.6);
+      if (nearZombie) { performShove(); return; }
+      if (player.jamState) { playTone(420, 0.05, 'square', 0.12, 260); showToast(`격발 불가: ${player.jamState.name} — [R] 클리어`); return; }
+      if (player.ammo <= 0) { playTone(220, 0.05, 'square', 0.08, 180); showToast('탄창 비었음 — [R] 재장전 또는 [2] 칼 사용'); return; }
+    }
     if (player.reloadTimer > 0 || player.fireCooldown > 0) return;
     if (rollMalfunction()) { player.fireCooldown = 0.25; return; }
 
@@ -1596,12 +1910,10 @@
     player.heatWeapon = Math.min(1, player.heatWeapon + 0.06);
     player.magWear = Math.min(1, player.magWear + 0.008);
     player.fireCooldown = player.fireMode === 'AUTO' ? 0.11 : 0.23;
-    player.recoil = 0.11;
-    player.muzzleTimer = 0.045;
+    player.recoil = 0.11; player.muzzleTimer = 0.045;
     playTone(170, 0.1, 'sawtooth', 0.16, 35);
-    triggerNoiseWave(player.pos, 16, 'gunshot');
+    triggerNoiseWave(player.pos, 45, 'gunshot'); // 총성 45m 대형 소음
 
-    // [버그 수정 1] 닫힌 문(doorMesh) 및 벽·장애물(wallOccluders)을 레이캐스트에 포함해 관통 완전 차단
     raycaster.setFromCamera({ x: 0, y: 0 }, camera);
     raycaster.far = 46;
     const liveHitboxes = zombieHitboxes.filter(m => m.userData.zombie.state !== 'DEAD');
@@ -1618,7 +1930,6 @@
       if (hit.object.userData.isDoor) showToast('닫힌 문에 탄환 차단됨 (금속 스파크)');
       return;
     }
-
     if (hit.object.userData.vending) { damageVendingMachine(2); return; }
 
     const z = hit.object.userData.zombie;
@@ -1626,40 +1937,53 @@
     const part = hit.object.userData.hitbox;
     const dirToPlayer = new THREE.Vector3().subVectors(player.pos, hit.point).normalize();
     spawnParticles(hit.point, dirToPlayer, bloodMat, part === 'HEAD' ? 22 : 12);
-    checkCQBDropletExposure(hit.point);
+    checkCQBDropletExposure(hit.point, null);
 
     if (part === 'HEAD') {
       z.state = 'DEAD'; z.headMesh.visible = false;
       z.rig.rotation.x = -Math.PI / 2; z.rig.position.y = 0.2;
-      flashCrosshair('hit-head');
-      playTone(340, 0.15, 'square', 0.17, 60);
+      flashCrosshair('hit-head'); playTone(340, 0.15, 'square', 0.17, 60);
       showToast('HEADSHOT — 뇌 파괴 판정, 즉시 무력화');
     } else if (part === 'SPINE') {
       z.paralyzed = true; z.state = 'CRAWLING'; z.staggerTimer = 0.45;
-      flashCrosshair('hit-spine');
-      playTone(260, 0.16, 'sawtooth', 0.15, 90);
-      showToast('SPINE HIT — 척수 손상, 하반신 마비 (포복 이동)');
+      flashCrosshair('hit-spine'); playTone(260, 0.16, 'sawtooth', 0.15, 90);
+      showToast('SPINE HIT — 척수 손상, 하반신 마비');
     } else {
-      // [버그 수정 3] 피격된 1마리만 짧은 경직(0.6~1.0초) + 쿨타임 적용 + 뒤로 밀림(넉백)
       const pushDir = new THREE.Vector3().subVectors(z.root.position, player.pos).setY(0).normalize();
       z.knockbackVel.copy(pushDir.multiplyScalar(4.4));
       z.flashTimer = 0.25;
-      if (z.staggerCooldown <= 0) {
-        z.state = 'STAGGERED';
-        z.staggerTimer = 0.6 + Math.random() * 0.4;
-        z.staggerCooldown = 1.9;
-      }
+      if (z.staggerCooldown <= 0) { z.state = 'STAGGERED'; z.staggerTimer = 0.6 + Math.random() * 0.4; z.staggerCooldown = 1.9; }
       flashCrosshair('hit-body');
-      showToast('BODY HIT — 초고속 지혈(출혈 피해 0), 단발 경직·넉백');
+      showToast('BODY HIT — 초고속 지혈(피해 0), 단발 경직·넉백');
+    }
+  }
+
+  // 통합 공격 입력 시작/종료 (권총: 즉시 발사 / 칼: 짧게 탭 베기, >=0.3초 홀드 찌르기)
+  function onAttackPress() {
+    if (player.activeSlot === 1) {
+      player.fireHeld = true;
+      fireGun();
+    } else if (player.activeSlot === 2 && getActiveKnifeState()) {
+      player.isChargingAttack = true;
+      player.fireHoldStart = performance.now();
+    } else {
+      performShove();
+    }
+  }
+  function onAttackRelease() {
+    player.fireHeld = false;
+    if (player.isChargingAttack) {
+      player.isChargingAttack = false;
+      const heldSec = (performance.now() - player.fireHoldStart) / 1000;
+      performKnifeAttack(heldSec >= THRUST_HOLD_SEC ? 'thrust' : 'slash');
     }
   }
 
   // =========================================================================
-  // 7. PC 입력 + 터치 입력 레이어 (멀티터치 공존, 첫 터치 시 오디오 활성화)
+  // 7. PC 입력 + 터치 입력 레이어
   // =========================================================================
   const keys = {};
-  let isLocked = false;
-  let gameActive = false;
+  let isLocked = false, gameActive = false;
   let isTouchMode = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
   let tabHeld = false, tabToggled = false;
   const overlayEl = document.getElementById('center-overlay');
@@ -1669,13 +1993,11 @@
     statusPanelEl.style.display = visible ? 'block' : 'none';
     document.getElementById('btn-tab').classList.toggle('active-toggle', visible);
   }
-
   function startSession(fromTouch = false) {
     ensureAudio();
     if (fromTouch) isTouchMode = true;
     if (player.infection.state === 'MUTATED') resetAllState();
-    gameActive = true;
-    overlayEl.style.display = 'none';
+    gameActive = true; overlayEl.style.display = 'none';
     if (!isTouchMode && typeof renderer.domElement.requestPointerLock === 'function') {
       try {
         const res = renderer.domElement.requestPointerLock();
@@ -1694,20 +2016,18 @@
       if (!isLocked) gameActive = false;
     }
   });
-
   document.addEventListener('mousemove', (e) => {
     if (!isLocked) return;
     player.yaw -= e.movementX * 0.0022;
     player.pitch = Math.max(-1.45, Math.min(1.45, player.pitch - e.movementY * 0.0022));
   });
-
   document.addEventListener('mousedown', (e) => {
     ensureAudio();
     if (!isLocked) return;
-    if (e.button === 0) { player.fireHeld = true; fireWeapon(false); }
+    if (e.button === 0) onAttackPress();
     if (e.button === 2) performShove();
   });
-  document.addEventListener('mouseup', (e) => { if (e.button === 0) player.fireHeld = false; });
+  document.addEventListener('mouseup', (e) => { if (e.button === 0) onAttackRelease(); });
   document.addEventListener('contextmenu', (e) => e.preventDefault());
 
   function setListening(active) {
@@ -1733,21 +2053,21 @@
     else if (code === 'KeyB') { player.fireMode = player.fireMode === 'SEMI' ? 'AUTO' : 'SEMI'; showToast(`발사 모드: ${player.fireMode}`); }
     else if (code === 'KeyH') spawnZombieSwarm(zombieTargetCount);
     else if (code === 'KeyJ') triggerBite(true);
-    else if (code === 'KeyR') triggerReloadOrClear(e.shiftKey);
+    else if (code === 'KeyR') triggerReloadOrExtract(e.shiftKey);
     else if (code === 'Digit1') selectQuickslot(1);
     else if (code === 'Digit2') selectQuickslot(2);
     else if (code === 'Digit3') selectQuickslot(3);
     else if (code === 'Digit4') selectQuickslot(4);
     else if (code === 'Digit5') selectQuickslot(5);
+    else if (code === 'Digit6') selectQuickslot(6);
   });
-
   document.addEventListener('keyup', (e) => {
     if (e.code === 'Tab') { e.preventDefault(); tabHeld = false; setStatusPanelVisible(tabToggled); return; }
     if (e.code === 'KeyQ') setListening(false);
     keys[e.code] = false;
   });
 
-  // 우측 화면 드래그 시점 회전
+  // 우측 드래그 시점 회전
   const lookZone = document.getElementById('touch-look-zone');
   let lookTouchId = null, lastLookX = 0, lastLookY = 0;
   lookZone.addEventListener('touchstart', (e) => {
@@ -1784,9 +2104,7 @@
     el.addEventListener('touchstart', press, { passive: false });
     el.addEventListener('touchend', release, { passive: false });
     el.addEventListener('touchcancel', release, { passive: false });
-    el.addEventListener('mousedown', press);
-    el.addEventListener('mouseup', release);
-    el.addEventListener('mouseleave', release);
+    el.addEventListener('mousedown', press); el.addEventListener('mouseup', release); el.addEventListener('mouseleave', release);
   }
   bindHoldKeyButton('btn-w', 'KeyW'); bindHoldKeyButton('btn-a', 'KeyA');
   bindHoldKeyButton('btn-s', 'KeyS'); bindHoldKeyButton('btn-d', 'KeyD');
@@ -1809,7 +2127,7 @@
     if (onRelease) el.addEventListener('mouseup', onRelease);
   }
 
-  // 상호작용 버튼: 짧게 탭 = 문/자판기/루팅, 닫힌 문 앞 길게 누르기(0.35초) = 귀 기울이기
+  // 상호작용 버튼: 탭 = 문/자판기/루팅, 닫힌 문 앞 길게 누름 = 귀 기울이기
   (() => {
     const el = document.getElementById('btn-interact');
     let holdTimer = null, longTriggered = false, lastT = 0;
@@ -1818,21 +2136,17 @@
       if (isTouch) { lastT = performance.now(); isTouchMode = true; }
       else if (performance.now() - lastT < 400) return;
       if (!gameActive) startSession(isTouch);
-      el.classList.add('pressed');
-      longTriggered = false;
+      el.classList.add('pressed'); longTriggered = false;
       holdTimer = setTimeout(() => {
         if (!isDoorPassable() && Math.hypot(player.pos.x - STORE_MIN_X, player.pos.z) <= 2.9) {
-          longTriggered = true;
-          setListening(true);
+          longTriggered = true; setListening(true);
         }
       }, 350);
     };
     const end = (e) => {
-      e.preventDefault();
-      el.classList.remove('pressed');
+      e.preventDefault(); el.classList.remove('pressed');
       if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
-      if (longTriggered) setListening(false);
-      else performContextInteract();
+      if (longTriggered) setListening(false); else performContextInteract();
     };
     el.addEventListener('touchstart', (e) => start(e, true), { passive: false });
     el.addEventListener('touchend', end, { passive: false });
@@ -1842,10 +2156,10 @@
   })();
 
   bindTapButton('btn-listen', () => setListening(true), () => setListening(false));
-  bindTapButton('btn-fire', () => { player.fireHeld = true; fireWeapon(false); }, () => { player.fireHeld = false; });
+  bindTapButton('btn_fire', () => onAttackPress(), () => onAttackRelease());
   bindTapButton('btn-melee', () => performShove());
   bindTapButton('btn-firemode', () => { player.fireMode = player.fireMode === 'SEMI' ? 'AUTO' : 'SEMI'; showToast(`발사 모드: ${player.fireMode}`); });
-  bindTapButton('btn-reload', () => triggerReloadOrClear(false));
+  bindTapButton('btn_reload_clear', () => triggerReloadOrExtract(false));
   bindTapButton('btn-inv', () => toggleInventory());
   bindTapButton('btn-tourniquet', () => applyTourniquet(false));
   bindTapButton('btn-mask', () => toggleGasMask());
@@ -1861,43 +2175,32 @@
   bindTapButton('btn-bite', () => triggerBite(true));
   bindTapButton('btn-reset', () => resetAllState());
   document.getElementById('btn-inv-close').addEventListener('click', () => toggleInventory(false));
-
-  for (let s = 1; s <= 5; s++) bindTapButton(`qs-${s}`, () => selectQuickslot(s));
+  for (let s = 1; s <= 6; s++) bindTapButton(`qs-${s}`, () => selectQuickslot(s));
 
   // =========================================================================
-  // 8. 고정 타임스텝 물리 · 군집 AI(문 차단·분리력·오디오) · 생리 업데이트
+  // 8. 고정 타임스텝 업데이트
   // =========================================================================
   function fixedUpdate(dt) {
-    if (toastTimer > 0) {
-      toastTimer -= dt;
-      if (toastTimer <= 0) document.getElementById('toast').style.opacity = '0';
-    }
+    if (toastTimer > 0) { toastTimer -= dt; if (toastTimer <= 0) document.getElementById('toast').style.opacity = '0'; }
 
     const targetAngle = doorState.isOpen ? 1.48 : 0;
     doorState.angle += (targetAngle - doorState.angle) * Math.min(1, dt * 8);
     doorPivot.rotation.y = -doorState.angle;
 
-    if (isListeningAtDoor && (isDoorPassable() || Math.hypot(player.pos.x - STORE_MIN_X, player.pos.z) > 3.1)) {
-      setListening(false);
-    }
+    if (isListeningAtDoor && (isDoorPassable() || Math.hypot(player.pos.x - STORE_MIN_X, player.pos.z) > 3.1)) setListening(false);
 
     for (let i = noiseRings.length - 1; i >= 0; i--) {
-      const r = noiseRings[i];
-      r.age += dt;
+      const r = noiseRings[i]; r.age += dt;
       const t = r.age / r.maxAge;
       if (t >= 1) { scene.remove(r.mesh); noiseRings.splice(i, 1); }
       else { r.mesh.scale.set(1 + t * r.maxScale, 1 + t * r.maxScale, 1); r.mesh.material.opacity = (1 - t) * 0.8; }
     }
-
-    for (let i = 0; i < lootItems.length; i++) {
-      if (!lootItems[i].collected) lootItems[i].mesh.rotation.y += dt * 1.4;
-    }
+    for (let i = 0; i < lootItems.length; i++) if (!lootItems[i].collected) lootItems[i].mesh.rotation.y += dt * 1.4;
 
     if (player.infection.state === 'MUTATED') return;
+    if (player.fireMode === 'AUTO' && player.fireHeld && player.activeSlot === 1) fireGun();
 
-    if (player.fireMode === 'AUTO' && player.fireHeld && player.activeSlot === 1) fireWeapon(false);
-
-    // 플레이어 이동
+    // 이동
     const move = new THREE.Vector3();
     const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
     const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
@@ -1909,11 +2212,7 @@
     const moving = move.lengthSq() > 0;
     const sprinting = moving && keys['ShiftLeft'] && player.stamina > 5;
     const speed = (sprinting ? 5.6 : 3.4) * (player.gasMaskOn ? 0.82 : 1.0);
-    if (moving) {
-      move.normalize().multiplyScalar(speed * dt);
-      player.pos.add(move);
-      resolveRoomAndObstacles(player.pos, 0.5);
-    }
+    if (moving) { move.normalize().multiplyScalar(speed * dt); player.pos.add(move); resolveRoomAndObstacles(player.pos, 0.5); }
 
     // 스태미나 / 생리
     if (player.staminaBoostTimer > 0) player.staminaBoostTimer -= dt;
@@ -1932,19 +2231,36 @@
     player.bpm += (targetBpm - player.bpm) * Math.min(1, dt * 2.5);
     if (player.gasMaskOn) player.maskBreathPhase += dt * (2.0 + (player.bpm - 70) * 0.03);
 
-    // 무기/밀치기 쿨다운
+    // 무기/칼 타이머
     player.heatWeapon = Math.max(0, player.heatWeapon - 0.09 * dt);
     if (player.fireCooldown > 0) player.fireCooldown -= dt;
     if (player.shoveCooldown > 0) player.shoveCooldown -= dt;
     if (player.recoil > 0) player.recoil = Math.max(0, player.recoil - dt * 0.95);
     if (player.muzzleTimer > 0) player.muzzleTimer -= dt;
+    if (player.meleeAnim.type) {
+      player.meleeAnim.t += dt;
+      if (player.meleeAnim.t >= player.meleeAnim.dur) player.meleeAnim.type = null;
+    }
+
+    // 뼈 끼임 빼내기(EXTRACT) 타이머
+    if (player.extractTimer > 0) {
+      player.extractTimer -= dt;
+      if (player.extractTimer <= 0) {
+        const ks = getActiveKnifeState();
+        if (ks) {
+          ks.stuck = false;
+          playKnifeSound('swing');
+          showToast(`${MELEE_CONFIG_PATCH.meleeWeapons[ks.id].name} 회수 완료 — 공격 가능`);
+        }
+      }
+    }
+
     if (player.reloadTimer > 0) {
       player.reloadTimer -= dt;
       if (player.reloadTimer <= 0) {
         if (player.jamState) {
           const cleared = player.jamState.name;
-          player.jamState = null;
-          player.fouling = Math.max(0, player.fouling - 0.15);
+          player.jamState = null; player.fouling = Math.max(0, player.fouling - 0.15);
           showToast(`${cleared} 복구 완료 — 사격 가능`);
         } else {
           const load = Math.min(player.maxAmmo - player.ammo, player.reserveAmmo);
@@ -1964,8 +2280,7 @@
       const heartFactor = inf.state === 'BITE_LACERATION' ? (player.bpm / 75) : 1.0;
       inf.mutationSecLeft = Math.max(0, inf.mutationSecLeft - dt * SIM_TIME_SCALE * heartFactor * player.bleedRateMult);
       if (inf.mutationSecLeft <= 0) {
-        inf.state = 'MUTATED'; inf.ruleDesc = '변이 완료 — 생존 실패';
-        gameActive = false;
+        inf.state = 'MUTATED'; inf.ruleDesc = '변이 완료 — 생존 실패'; gameActive = false;
         try { if (document.pointerLockElement) document.exitPointerLock(); } catch (_) {}
         document.getElementById('overlay-title').textContent = '변이 완료 (INFECTION TERMINAL)';
         document.getElementById('overlay-desc').textContent = '화면을 터치하거나 R 키를 눌러 상태를 초기화하세요.';
@@ -1976,7 +2291,7 @@
       if (inf.amputationSecLeft <= 0) { inf.state = 'BITE_LACERATION'; inf.mutationSecLeft = 300; inf.ruleDesc = '2시간 절단 시한 초과 — 변이 재개'; }
     }
 
-    // 감염체 군집 AI (문 너머 차단 · 넉백 경직 · 프로시저럴 사운드)
+    // 감염체 군집 AI
     for (let i = 0; i < zombies.length; i++) {
       const z = zombies[i];
       if (z.biteCooldown > 0) z.biteCooldown -= dt;
@@ -1991,11 +2306,8 @@
 
       const blockedByDoor = isSeparatedByClosedDoor(player.pos, z.root.position);
       const distToPlayer = Math.hypot(player.pos.x - z.root.position.x, player.pos.z - z.root.position.z);
-
-      // 같은 방 시야 내 근접 시 자동 추격
       if (!blockedByDoor && distToPlayer < 13) z.isAlerted = true;
 
-      // 목표 좌표 결정 (문 반대편이고 닫혀 있으면 문 앞까지만 접근)
       let steerTarget = null;
       if (z.alertTimer > 0) {
         steerTarget = isSeparatedByClosedDoor(z.alertTarget, z.root.position)
@@ -2007,52 +2319,32 @@
           : ((z.root.position.x >= STORE_MIN_X) !== (player.pos.x >= STORE_MIN_X) ? new THREE.Vector3(STORE_MIN_X, 0, 0) : player.pos);
       }
 
-      // 경직 상태: 제자리에 굳지 않고 넉백으로 밀려남
       if (z.state === 'STAGGERED') {
         z.staggerTimer -= dt;
         z.root.position.addScaledVector(z.knockbackVel, dt);
         z.knockbackVel.multiplyScalar(0.84);
         z.rig.rotation.x = z.paralyzed ? 1.35 : -0.28;
-        if (z.staggerTimer <= 0) {
-          z.state = z.paralyzed ? 'CRAWLING' : 'CHASE';
-          z.rig.rotation.x = z.paralyzed ? 1.35 : 0;
-        }
+        if (z.staggerTimer <= 0) { z.state = z.paralyzed ? 'CRAWLING' : 'CHASE'; z.rig.rotation.x = z.paralyzed ? 1.35 : 0; }
       } else {
-        // 잔여 넉백 적용 (쿨타임 중 몸통 피격 시에도 밀림 유지)
-        if (z.knockbackVel.lengthSq() > 0.02) {
-          z.root.position.addScaledVector(z.knockbackVel, dt);
-          z.knockbackVel.multiplyScalar(0.82);
-        }
-
+        if (z.knockbackVel.lengthSq() > 0.02) { z.root.position.addScaledVector(z.knockbackVel, dt); z.knockbackVel.multiplyScalar(0.82); }
         const zSpeed = (z.state === 'CRAWLING' ? 0.65 : 2.35) * (z.alertTimer > 0 ? 1.18 : 1.0);
         z.rig.rotation.x = z.state === 'CRAWLING' ? 1.38 : 0;
         z.rig.position.y = z.state === 'CRAWLING' ? 0.28 : 0;
 
         if (steerTarget && z.aggroDelay <= 0) {
           const toGoal = new THREE.Vector3().subVectors(steerTarget, z.root.position).setY(0);
-          const dGoal = toGoal.length();
-          if (dGoal > 0.25) {
+          if (toGoal.length() > 0.25) {
             z.root.rotation.y = Math.atan2(toGoal.x, toGoal.z);
-            if (blockedByDoor || distToPlayer > BITE_RANGE - 0.15) {
-              z.root.position.addScaledVector(toGoal.normalize(), zSpeed * dt);
-            }
+            if (blockedByDoor || distToPlayer > BITE_RANGE - 0.15) z.root.position.addScaledVector(toGoal.normalize(), zSpeed * dt);
           }
         }
-
-        // [버그 수정 1] 닫힌 문 너머일 경우 교상 판정 무조건 차단
         if (!blockedByDoor && distToPlayer <= BITE_RANGE && z.biteCooldown <= 0 && (isLocked || gameActive)) {
-          triggerBite(false);
-          z.biteCooldown = 4.2;
+          triggerBite(false); z.biteCooldown = 4.2;
         }
-
-        // [기능 4] 상태별 프로시저럴 좀비 오디오
         const distToDoor = Math.hypot(z.root.position.x - STORE_MIN_X, z.root.position.z);
         if (blockedByDoor && distToDoor < 2.1 && (z.isAlerted || z.alertTimer > 0)) {
           z.doorScratchTimer -= dt;
-          if (z.doorScratchTimer <= 0) {
-            playZombieSound(z, 'door_scratch');
-            z.doorScratchTimer = 1.6 + Math.random() * 1.4;
-          }
+          if (z.doorScratchTimer <= 0) { playZombieSound(z, 'door_scratch'); z.doorScratchTimer = 1.6 + Math.random() * 1.4; }
         } else {
           z.soundTimer -= dt;
           if (z.soundTimer <= 0) {
@@ -2063,20 +2355,14 @@
       }
     }
 
-    // 분리력 + 충돌 해결
     for (let i = 0; i < zombies.length; i++) {
-      const a = zombies[i];
-      if (a.state === 'DEAD') continue;
+      const a = zombies[i]; if (a.state === 'DEAD') continue;
       for (let j = i + 1; j < zombies.length; j++) {
-        const b = zombies[j];
-        if (b.state === 'DEAD') continue;
-        const dx = a.root.position.x - b.root.position.x;
-        const dz = a.root.position.z - b.root.position.z;
-        const dSq = dx * dx + dz * dz;
-        const minD = 0.92;
+        const b = zombies[j]; if (b.state === 'DEAD') continue;
+        const dx = a.root.position.x - b.root.position.x, dz = a.root.position.z - b.root.position.z;
+        const dSq = dx * dx + dz * dz, minD = 0.92;
         if (dSq > 0.0001 && dSq < minD * minD) {
-          const d = Math.sqrt(dSq);
-          const push = (minD - d) * 0.5;
+          const d = Math.sqrt(dSq), push = (minD - d) * 0.5;
           a.root.position.x += (dx / d) * push; a.root.position.z += (dz / d) * push;
           b.root.position.x -= (dx / d) * push; b.root.position.z -= (dz / d) * push;
         }
@@ -2085,13 +2371,11 @@
     }
 
     for (let i = particles.length - 1; i >= 0; i--) {
-      const p = particles[i];
-      p.life -= dt; p.vel.y -= 9.8 * dt;
+      const p = particles[i]; p.life -= dt; p.vel.y -= 9.8 * dt;
       p.mesh.position.addScaledVector(p.vel, dt);
       if (p.mesh.position.y < 0.03) { p.mesh.position.y = 0.03; p.vel.multiplyScalar(0.3); }
       if (p.life <= 0) { scene.remove(p.mesh); particles.splice(i, 1); }
     }
-
     currentContext = findContextTarget();
   }
 
@@ -2107,95 +2391,129 @@
     const el = document.getElementById('listen-indicator');
     if (!isListeningAtDoor) { el.style.display = 'none'; return; }
     el.style.display = 'block';
-
-    const fwd = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
     const rgt = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
     let cL = 0, cF = 0, cR = 0, closest = 99;
-
     for (let i = 0; i < zombies.length; i++) {
       const z = zombies[i];
       if (z.state === 'DEAD' || !isSeparatedByClosedDoor(player.pos, z.root.position)) continue;
       const v = new THREE.Vector3().subVectors(z.root.position, player.pos).setY(0);
-      const d = v.length();
-      if (d > 15) continue;
+      const d = v.length(); if (d > 15) continue;
       if (d < closest) closest = d;
-      v.normalize();
-      const side = rgt.dot(v);
-      if (side < -0.32) cL++;
-      else if (side > 0.32) cR++;
-      else cF++;
+      const side = rgt.dot(v.normalize());
+      if (side < -0.32) cL++; else if (side > 0.32) cR++; else cF++;
     }
-
-    const setPill = (id, txt, n) => {
-      const p = document.getElementById(id);
-      p.textContent = `${txt} ${n}`;
-      p.classList.toggle('hot', n > 0);
-    };
-    setPill('dir-left', '◀ 좌측', cL);
-    setPill('dir-front', '▲ 정면', cF);
-    setPill('dir-right', '▶ 우측', cR);
-    document.getElementById('listen-sub').textContent = (cL + cF + cR) > 0
-      ? `가장 가까운 신음/긁기: 약 ${closest.toFixed(1)}m 너머`
-      : '문 너머 조용함 (근접 위협 없음)';
+    const setPill = (id, txt, n) => { const p = document.getElementById(id); p.textContent = `${txt} ${n}`; p.classList.toggle('hot', n > 0); };
+    setPill('dir-left', '◀ 좌측', cL); setPill('dir-front', '▲ 정면', cF); setPill('dir-right', '▶ 우측', cR);
+    document.getElementById('listen-sub').textContent = (cL + cF + cR) > 0 ? `가장 가까운 신음/긁기: 약 ${closest.toFixed(1)}m 너머` : '문 너머 조용함';
   }
 
   function updateHUD() {
     const minVital = Math.min(player.hunger, player.thirst);
     document.getElementById('vitals-blur').style.opacity = (minVital < 40 ? Math.min(1, (40 - minVital) / 40) : 0).toFixed(2);
 
-    // 양안형 방독면 호흡 흔들림 & 미세 김서림
     if (player.gasMaskOn) {
-      const sy = Math.sin(player.maskBreathPhase) * 5;
-      const sx = Math.cos(player.maskBreathPhase * 0.5) * 2.5;
-      document.getElementById('gasmask-overlay').style.transform = `translate(${sx}px, ${sy}px)`;
-      const fogAlpha = 0.22 + Math.max(0, Math.sin(player.maskBreathPhase)) * 0.35;
-      document.getElementById('mask-fog').style.opacity = fogAlpha.toFixed(2);
+      document.getElementById('gasmask-overlay').style.transform = `translate(${Math.cos(player.maskBreathPhase * 0.5) * 2.5}px, ${Math.sin(player.maskBreathPhase) * 5}px)`;
+      document.getElementById('mask-fog').style.opacity = (0.22 + Math.max(0, Math.sin(player.maskBreathPhase)) * 0.35).toFixed(2);
+    }
+
+    // 찌르기 홀드 차지 바
+    const chargeEl = document.getElementById('thrust-charge');
+    if (player.isChargingAttack && player.activeSlot === 2 && getActiveKnifeState()) {
+      const ratio = Math.min(1, ((performance.now() - player.fireHoldStart) / 1000) / THRUST_HOLD_SEC);
+      chargeEl.style.display = 'block';
+      document.getElementById('thrust-charge-fill').style.width = `${Math.round(ratio * 100)}%`;
+      crosshairEl.classList.toggle('thrust-ready', ratio >= 1);
+    } else {
+      chargeEl.style.display = 'none';
+      crosshairEl.classList.remove('thrust-ready');
     }
 
     updateListenIndicator();
 
-    // 무기/잔탄 HUD
-    document.getElementById('w-name').textContent = player.activeSlot === 1 ? 'M9A3 / 9mm' : '비무장 (슬롯 ' + player.activeSlot + ')';
-    document.getElementById('w-mode').textContent = player.activeSlot === 1 ? player.fireMode : 'SHOVE';
-    document.getElementById('w-mag').textContent = String(player.ammo);
-    document.getElementById('w-res').textContent = String(player.reserveAmmo);
-    document.getElementById('w-cond').textContent = `오염 ${Math.round(player.fouling * 100)}% | 열 ${Math.round(player.heatWeapon * 100)}% | 마모 ${Math.round(player.magWear * 100)}%`;
+    // 좌상단 무기/칼 HUD (hud_weapon_status) & btn_reload_clear 동기화
     const jamEl = document.getElementById('jam-alert');
-    if (player.jamState) {
-      jamEl.style.display = 'block';
-      jamEl.textContent = `⚠ ${player.jamState.name}: ${player.jamState.hudCue} ([R] 클리어)`;
-    } else jamEl.style.display = 'none';
+    const reloadBtn = document.getElementById('btn_reload_clear');
+    const ks = getActiveKnifeState();
 
+    if (player.activeSlot === 1) {
+      document.getElementById('w-name').textContent = '경찰 권총 (pistol_9mm)';
+      document.getElementById('w-mode').textContent = player.fireMode;
+      document.getElementById('w-mag').textContent = String(player.ammo);
+      document.getElementById('w-res').textContent = String(player.reserveAmmo);
+      document.getElementById('w-cond').textContent = `오염 ${Math.round(player.fouling * 100)}% | 열 ${Math.round(player.heatWeapon * 100)}% | 마모 ${Math.round(player.magWear * 100)}%`;
+      if (player.jamState) {
+        jamEl.style.display = 'block';
+        jamEl.textContent = `⚠ ${player.jamState.name}: ${player.jamState.hudCue} ([R] 클리어)`;
+        reloadBtn.innerHTML = `고장복구<small>R</small>`; reloadBtn.classList.add('urgent');
+      } else {
+        jamEl.style.display = 'none';
+        reloadBtn.innerHTML = `재장전<small>R</small>`; reloadBtn.classList.remove('urgent');
+      }
+    } else if (player.activeSlot === 2 && ks) {
+      const cfg = MELEE_CONFIG_PATCH.meleeWeapons[ks.id];
+      const durPct = Math.round((ks.durability / cfg.maxDurability) * 100);
+      document.getElementById('w-name').textContent = `${cfg.name} (${cfg.bladeLengthCm}cm)`;
+      document.getElementById('w-mode').textContent = ks.broken ? 'BROKEN' : 'SLASH/THRUST';
+      document.getElementById('w-mag').textContent = `${durPct}%`;
+      document.getElementById('w-res').textContent = `리치 ${cfg.reachM}m`;
+      document.getElementById('w-cond').textContent = `예리도 ${Math.round(ks.sharpness)}% | 혈흔 ${Math.round(ks.blood)}% | 소음 ${cfg.noiseRadiusM}m`;
+      if (ks.stuck) {
+        jamEl.style.display = 'block';
+        jamEl.textContent = `⚠ 뼈 끼임(STUCK) — [R] 빼내기(${cfg.extractTimeSec}s)`;
+        reloadBtn.innerHTML = `빼내기<small>EXTRACT</small>`; reloadBtn.classList.add('urgent');
+      } else if (ks.broken) {
+        jamEl.style.display = 'block';
+        jamEl.textContent = `⚠ 칼날 파손 — 비상 밀치기만 가능`;
+        reloadBtn.innerHTML = `재장전<small>R</small>`; reloadBtn.classList.remove('urgent');
+      } else {
+        jamEl.style.display = 'none';
+        reloadBtn.innerHTML = `재장전<small>R</small>`; reloadBtn.classList.remove('urgent');
+      }
+    } else {
+      document.getElementById('w-name').textContent = `비무장 (슬롯 ${player.activeSlot})`;
+      document.getElementById('w-mode').textContent = 'SHOVE';
+      document.getElementById('w-mag').textContent = '-';
+      document.getElementById('w-res').textContent = '-';
+      document.getElementById('w-cond').textContent = '[1] 권총 · [2] 식칼/사시미칼';
+      jamEl.style.display = 'none';
+      reloadBtn.innerHTML = `재장전<small>R</small>`; reloadBtn.classList.remove('urgent');
+    }
+
+    // 퀵슬롯 카운트
     const cntOf = (fn) => player.inventory.filter(fn).reduce((s, it) => s + (it.qty || 1), 0);
     document.getElementById('qc-1').textContent = String(player.ammo);
-    document.getElementById('qc-2').textContent = String(cntOf(it => it.id === 'tourniquet'));
-    document.getElementById('qc-3').textContent = String(cntOf(it => it.id === 'bio_gel' || it.id === 'bandage_gauze'));
-    document.getElementById('qc-4').textContent = String(cntOf(it => it.category === 'drink'));
-    document.getElementById('qc-5').textContent = String(cntOf(it => it.category === 'food' || it.id === 'expired_junk'));
+    if (ks) {
+      const cfg = MELEE_CONFIG_PATCH.meleeWeapons[ks.id];
+      document.getElementById('ql-2').textContent = ks.id === 'sashimi_knife' ? '사시미' : '식칼';
+      document.getElementById('qc-2').textContent = ks.broken ? '파손' : `${Math.round((ks.durability / cfg.maxDurability) * 100)}%`;
+    } else {
+      document.getElementById('ql-2').textContent = '칼 없음';
+      document.getElementById('qc-2').textContent = '-';
+    }
+    document.getElementById('qc-3').textContent = String(cntOf(it => it.id === 'tourniquet'));
+    document.getElementById('qc-4').textContent = String(cntOf(it => it.id === 'bio_gel' || it.id === 'bandage_gauze'));
+    document.getElementById('qc-5').textContent = String(cntOf(it => it.category === 'drink'));
+    document.getElementById('qc-6').textContent = String(cntOf(it => it.category === 'food' || it.id === 'expired_junk'));
 
     const promptEl = document.getElementById('interact-prompt');
     const interactBtn = document.getElementById('btn-interact');
     if (currentContext) {
-      promptEl.style.display = 'block';
-      promptEl.textContent = `[E] ${currentContext.label}`;
-      interactBtn.classList.add('context-ready');
-      interactBtn.innerHTML = `${currentContext.label.split(' ')[0]}<small>E</small>`;
+      promptEl.style.display = 'block'; promptEl.textContent = `[E] ${currentContext.label}`;
+      interactBtn.classList.add('context-ready'); interactBtn.innerHTML = `${currentContext.label.split(' ')[0]}<small>E</small>`;
     } else {
       promptEl.style.display = 'none';
-      interactBtn.classList.remove('context-ready');
-      interactBtn.innerHTML = `상호작용<small>E</small>`;
+      interactBtn.classList.remove('context-ready'); interactBtn.innerHTML = `상호작용<small>E</small>`;
     }
 
     const tqEl = document.getElementById('tourniquet-alert');
     const tqBtn = document.getElementById('btn-tourniquet');
-    const qs2 = document.getElementById('qs-2');
+    const qs3 = document.getElementById('qs-3');
     if (player.infection.tourniquetWindow > 0) {
       tqEl.style.display = 'block';
       document.getElementById('tq-timer').textContent = player.infection.tourniquetWindow.toFixed(1) + 's';
-      tqBtn.classList.add('urgent'); qs2.classList.add('urgent');
+      tqBtn.classList.add('urgent'); qs3.classList.add('urgent');
     } else {
-      tqEl.style.display = 'none';
-      tqBtn.classList.remove('urgent'); qs2.classList.remove('urgent');
+      tqEl.style.display = 'none'; tqBtn.classList.remove('urgent'); qs3.classList.remove('urgent');
     }
 
     if (!tabHeld && !tabToggled) return;
@@ -2215,39 +2533,55 @@
     const inf = player.infection;
     const alive = zombies.filter(z => z.state !== 'DEAD').length;
     const loc = player.pos.x >= STORE_MIN_X ? '편의점' : '회색 테스트 룸';
-    let html = `<div>위치: <strong>${loc}</strong> | 문: <strong>${doorState.isOpen ? '열림' : '닫힘'}</strong> | 감염체 생존: <strong>${alive}/${zombies.length}</strong></div>`;
+    let html = `<div>위치: <strong>${loc}</strong> | 문: <strong>${doorState.isOpen ? '열림' : '닫힘'}</strong> | 감염체: <strong>${alive}/${zombies.length}</strong></div>`;
     html += `<div>감염/지혈: <span class="${inf.state === 'NONE' ? 'ok' : inf.state === 'AMPUTATION_PENDING' ? 'warn' : 'danger'}">${inf.ruleDesc}</span></div>`;
     if (inf.state === 'BITE_SIMPLE' || inf.state === 'BITE_LACERATION' || inf.state === 'DROPLET_INCUBATION') {
-      html += `<div>변이 잔여(가속 x${SIM_TIME_SCALE}): <span class="danger">${formatSimTime(inf.mutationSecLeft)}</span></div>`;
+      html += `<div>변이 잔여(x${SIM_TIME_SCALE}): <span class="danger">${formatSimTime(inf.mutationSecLeft)}</span></div>`;
     } else if (inf.state === 'AMPUTATION_PENDING') {
-      html += `<div>절단 시한(가속 x${SIM_TIME_SCALE}): <span class="warn">${formatSimTime(inf.amputationSecLeft)}</span> (일시정지)</div>`;
+      html += `<div>절단 시한(x${SIM_TIME_SCALE}): <span class="warn">${formatSimTime(inf.amputationSecLeft)}</span> (일시정지)</div>`;
     }
     document.getElementById('val-infection').innerHTML = html;
   }
 
-  let lastTime = performance.now();
-  let accumulator = 0;
+  let lastTime = performance.now(), accumulator = 0;
 
   function animate(now) {
     requestAnimationFrame(animate);
     const rawDt = Math.min((now - lastTime) / 1000, 0.05);
-    lastTime = now;
-    accumulator += rawDt;
-
-    while (accumulator >= FIXED_DT) {
-      fixedUpdate(FIXED_DT);
-      accumulator -= FIXED_DT;
-    }
+    lastTime = now; accumulator += rawDt;
+    while (accumulator >= FIXED_DT) { fixedUpdate(FIXED_DT); accumulator -= FIXED_DT; }
 
     camera.position.copy(player.pos);
     camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
 
+    // 총기 뷰모델 애니메이션
     gunViewModel.position.z = -0.44 + player.recoil;
     gunViewModel.position.y = player.reloadTimer > 0 ? -0.30 : -0.22;
     gunViewModel.rotation.z = player.jamState ? -0.42 : (player.reloadTimer > 0 ? 0.35 : 0);
     vmSlide.position.z = player.jamState ? 0.045 : (player.recoil * 0.45);
     muzzleFlash.visible = player.muzzleTimer > 0 && gunViewModel.visible;
     muzzleLight.visible = player.muzzleTimer > 0 && gunViewModel.visible;
+
+    // 칼 뷰모델 애니메이션 (베기 가로 스윙 / 정밀 찌르기 전진 / 뼈 끼임 고정)
+    const activeKnifeVM = player.equippedMeleeId === 'sashimi_knife' ? sashimiKnifeVM : kitchenKnifeVM;
+    const ks = getActiveKnifeState();
+    if (player.activeSlot === 2 && ks) {
+      let ox = 0.27, oy = -0.22, oz = -0.40, rx = 0, ry = 0, rz = 0;
+      if (ks.stuck) {
+        oz = -0.58; rx = -0.35; rz = 0.15;
+        if (player.extractTimer > 0) ox += Math.sin(now * 0.04) * 0.02;
+      } else if (player.meleeAnim.type === 'slash') {
+        const p = Math.sin((player.meleeAnim.t / player.meleeAnim.dur) * Math.PI);
+        ox -= p * 0.32; oz -= p * 0.08; ry = p * 1.15; rz = p * 0.7;
+      } else if (player.meleeAnim.type === 'thrust') {
+        const p = Math.sin((player.meleeAnim.t / player.meleeAnim.dur) * Math.PI);
+        oz -= p * 0.28; rx = -p * 0.15;
+      } else if (player.isChargingAttack) {
+        oz += 0.06; rx = 0.12;
+      }
+      activeKnifeVM.position.set(ox, oy, oz);
+      activeKnifeVM.rotation.set(rx, ry, rz);
+    }
 
     updateHUD();
     renderer.render(scene, camera);
@@ -2260,6 +2594,7 @@
   });
 
   initStarterInventory();
+  selectQuickslot(1);
   resetVendingAndLoot();
   spawnZombieSwarm(zombieTargetCount);
   requestAnimationFrame(animate);
