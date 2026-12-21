@@ -3,35 +3,52 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>1인칭 생존 호러 프로토타입 — 무기별 조준 분리 패치</title>
+<title>1인칭 생존 호러 프로토타입 — 단일 Pointer Events 터치 안정화</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
-  html, body {
+  html, body, #game-root {
     width: 100%; height: 100%; overflow: hidden;
     background: #0b0c0e; color: #e5e7eb;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
-    touch-action: none; user-select: none; -webkit-user-select: none;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
   }
-  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  #game-root { position: relative; }
+  canvas {
+    display: block; width: 100%; height: 100%;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
 
-  /* 화면 피드백 오버레이 */
+  /* 모든 오버레이·피드백 요소 pointer-events: none 강제 */
+  #vitals-blur, #blood-flash, #mask-fog, #gasmask-overlay,
+  #crosshair, #touch-charge-ring, .touch-ripple, .touch-ripple-label,
+  #thrust-charge, #grab-alert, #tourniquet-alert, #interact-prompt,
+  #listen-indicator, #toast, #hud_weapon_status, #touch-debug {
+    pointer-events: none;
+  }
+
   #vitals-blur {
-    position: fixed; inset: 0; pointer-events: none; z-index: 5;
+    position: fixed; inset: 0; z-index: 5;
     box-shadow: inset 0 0 0 0 rgba(0,0,0,0);
-    transition: box-shadow 0.35s ease, backdrop-filter 0.35s ease;
+    transition: box-shadow 0.35s ease;
   }
   #blood-flash {
-    position: fixed; inset: 0; pointer-events: none; z-index: 6;
+    position: fixed; inset: 0; z-index: 6;
     background: radial-gradient(circle, transparent 45%, rgba(185, 16, 28, 0.72) 100%);
     opacity: 0; transition: opacity 0.14s ease-out;
   }
   #mask-fog {
-    position: fixed; inset: 0; pointer-events: none; z-index: 7;
+    position: fixed; inset: 0; z-index: 7;
     background: radial-gradient(circle at 50% 55%, rgba(210, 225, 235, 0.02) 35%, rgba(190, 210, 220, 0.22) 100%);
     opacity: 0; transition: opacity 0.3s ease;
   }
   #gasmask-overlay {
-    position: fixed; inset: 0; pointer-events: none; z-index: 8;
+    position: fixed; inset: 0; z-index: 8;
     opacity: 0; transition: opacity 0.25s ease;
   }
   #gasmask-overlay.active { opacity: 1; }
@@ -39,7 +56,7 @@
   /* 총기 전용 중앙 조준점 */
   #crosshair {
     position: fixed; left: 50%; top: 50%; width: 20px; height: 20px;
-    transform: translate(-50%, -50%); pointer-events: none; z-index: 12;
+    transform: translate(-50%, -50%); z-index: 12;
   }
   #crosshair::before, #crosshair::after {
     content: ""; position: absolute; background: rgba(235, 245, 255, 0.9);
@@ -48,52 +65,60 @@
   #crosshair::before { left: 9px; top: 2px; width: 2px; height: 16px; }
   #crosshair::after  { top: 9px; left: 2px; width: 16px; height: 2px; }
 
-  /* 칼 모드 터치 차지 링 (찌르기 준비) */
+  /* 칼 모드 터치 차지 링 — 외부 래퍼는 translate3d 좌표 고정, 내부 요소만 애니메이션 */
   #touch-charge-ring {
-    position: fixed; left: 0; top: 0; width: 68px; height: 68px;
-    transform: translate(-50%, -50%) scale(0.85);
-    border: 3px solid rgba(255, 48, 68, 0.92);
-    border-radius: 50%;
-    box-shadow: 0 0 14px rgba(255, 42, 60, 0.7), inset 0 0 10px rgba(255, 42, 60, 0.35);
-    pointer-events: none; z-index: 16; display: none;
-    animation: chargePulse 0.45s ease-in-out infinite alternate;
+    position: fixed; left: 0; top: 0; margin: 0;
+    width: 72px; height: 72px; z-index: 16; display: none;
+    will-change: transform;
   }
-  #touch-charge-ring span {
+  #touch-charge-ring .ring-inner {
+    width: 100%; height: 100%; border-radius: 50%;
+    border: 3px solid rgba(255, 48, 68, 0.94);
+    box-shadow: 0 0 14px rgba(255, 42, 60, 0.72), inset 0 0 10px rgba(255, 42, 60, 0.35);
+    animation: chargePulse 0.42s ease-in-out infinite alternate;
+  }
+  #touch-charge-ring .ring-text {
     position: absolute; top: -22px; left: 50%; transform: translateX(-50%);
     white-space: nowrap; font-size: 11px; font-weight: 700;
     color: #ff6b78; text-shadow: 0 1px 4px #000;
   }
   @keyframes chargePulse {
-    from { transform: translate(-50%, -50%) scale(0.88); opacity: 0.85; }
-    to   { transform: translate(-50%, -50%) scale(1.06); opacity: 1; }
+    from { transform: scale(0.88); opacity: 0.85; }
+    to   { transform: scale(1.06); opacity: 1; }
   }
 
-  /* 터치 리플 피드백 */
+  /* 터치 리플 피드백 — 외부 래퍼 translate3d 고정, 내부만 확대/페이드 */
   .touch-ripple {
-    position: fixed; left: 0; top: 0; width: 18px; height: 18px;
-    border-radius: 50%; border: 2.5px solid #fff;
-    transform: translate(-50%, -50%) scale(0.5);
-    pointer-events: none; z-index: 17;
+    position: fixed; left: 0; top: 0; margin: 0;
+    width: 20px; height: 20px; z-index: 17; will-change: transform;
+  }
+  .touch-ripple .ripple-inner {
+    width: 100%; height: 100%; border-radius: 50%;
+    border: 2.5px solid #fff;
     animation: rippleOut 0.3s ease-out forwards;
   }
-  .touch-ripple.wall { border-color: #9ea6b2; box-shadow: 0 0 8px rgba(158,166,178,0.6); }
-  .touch-ripple.far  { border-color: #ffffff; box-shadow: 0 0 8px rgba(255,255,255,0.65); }
-  .touch-ripple.hit  { border-color: #ff8c1a; box-shadow: 0 0 12px rgba(255,140,26,0.8); }
-  .touch-ripple.crit { border-color: #ff2a3c; box-shadow: 0 0 14px rgba(255,42,60,0.95); }
+  .touch-ripple.wall .ripple-inner { border-color: #9ea6b2; box-shadow: 0 0 8px rgba(158,166,178,0.65); }
+  .touch-ripple.far  .ripple-inner { border-color: #ffffff; box-shadow: 0 0 8px rgba(255,255,255,0.7); }
+  .touch-ripple.hit  .ripple-inner { border-color: #ff8c1a; box-shadow: 0 0 12px rgba(255,140,26,0.85); }
+  .touch-ripple.crit .ripple-inner { border-color: #ff2a3c; box-shadow: 0 0 14px rgba(255,42,60,0.95); }
   @keyframes rippleOut {
-    0%   { transform: translate(-50%, -50%) scale(0.55); opacity: 1; }
-    100% { transform: translate(-50%, -50%) scale(3.1); opacity: 0; }
+    0%   { transform: scale(0.55); opacity: 1; }
+    100% { transform: scale(3.1); opacity: 0; }
   }
+
   .touch-ripple-label {
-    position: fixed; left: 0; top: 0; transform: translate(-50%, -140%);
-    pointer-events: none; z-index: 18; font-size: 12px; font-weight: 700;
-    color: #fff; background: rgba(12, 15, 20, 0.78);
+    position: fixed; left: 0; top: 0; margin: 0; z-index: 18; will-change: transform;
+  }
+  .touch-ripple-label .label-inner {
+    font-size: 12px; font-weight: 700; color: #fff;
+    background: rgba(12, 15, 20, 0.82);
     padding: 2px 7px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.35);
-    white-space: nowrap; animation: labelFade 0.55s ease-out forwards;
+    white-space: nowrap;
+    animation: labelFade 0.55s ease-out forwards;
   }
   @keyframes labelFade {
-    0%   { opacity: 1; transform: translate(-50%, -140%); }
-    100% { opacity: 0; transform: translate(-50%, -210%); }
+    0%   { opacity: 1; transform: translateY(-24px); }
+    100% { opacity: 0; transform: translateY(-42px); }
   }
 
   /* 보조 버튼 차지 게이지 */
@@ -101,7 +126,7 @@
     position: fixed; left: 50%; top: calc(50% + 22px);
     transform: translateX(-50%); width: 64px; height: 6px;
     background: rgba(0,0,0,0.65); border: 1px solid rgba(255,255,255,0.3);
-    border-radius: 3px; overflow: hidden; display: none; z-index: 15; pointer-events: none;
+    border-radius: 3px; overflow: hidden; display: none; z-index: 15;
   }
   #thrust-charge-fill { width: 0%; height: 100%; background: #ff3b4a; }
 
@@ -110,54 +135,64 @@
     position: fixed; top: 56px; left: 50%; transform: translateX(-50%);
     background: rgba(180, 28, 28, 0.92); color: #fff; font-weight: 800; font-size: 13px;
     padding: 6px 14px; border-radius: 6px; border: 1px solid #ff9999;
-    display: none; z-index: 25; pointer-events: none;
+    display: none; z-index: 25;
   }
   #tourniquet-alert {
     position: fixed; top: 92px; left: 50%; transform: translateX(-50%);
     background: rgba(160, 12, 24, 0.94); color: #fff; font-weight: 800; font-size: 14px;
     padding: 8px 16px; border-radius: 8px; border: 2px solid #ff6b6b;
-    display: none; z-index: 26; text-align: center; pointer-events: none;
+    display: none; z-index: 26; text-align: center;
   }
   #interact-prompt {
     position: fixed; left: 50%; top: 58%; transform: translateX(-50%);
     background: rgba(14, 18, 24, 0.84); color: #f3f4f6;
     padding: 6px 12px; border-radius: 6px; font-size: 13px; font-weight: 600;
-    border: 1px solid rgba(255,255,255,0.22); display: none; z-index: 19; pointer-events: none;
+    border: 1px solid rgba(255,255,255,0.22); display: none; z-index: 19;
   }
   #listen-indicator {
     position: fixed; top: 136px; left: 50%; transform: translateX(-50%);
     background: rgba(20, 32, 48, 0.9); color: #93c5fd; font-size: 12px; font-weight: 700;
     padding: 5px 12px; border-radius: 6px; border: 1px solid rgba(147,197,253,0.45);
-    display: none; z-index: 22; pointer-events: none;
+    display: none; z-index: 22;
   }
   #toast {
     position: fixed; bottom: 86px; left: 50%; transform: translateX(-50%);
     background: rgba(15, 20, 28, 0.9); color: #f9fafb; font-size: 12.5px; font-weight: 600;
     padding: 6px 13px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.2);
-    opacity: 0; transition: opacity 0.2s; z-index: 28; pointer-events: none; max-width: 80vw; text-align: center;
+    opacity: 0; transition: opacity 0.2s; z-index: 28; max-width: 80vw; text-align: center;
+  }
+
+  /* 검증용 최소 디버그 표시 (좌상단) */
+  #touch-debug {
+    position: fixed; top: 8px; left: 10px; z-index: 31;
+    background: rgba(10, 14, 20, 0.82); color: #93c5fd;
+    border: 1px solid rgba(147, 197, 253, 0.32); border-radius: 6px;
+    padding: 4px 8px; font-size: 10.5px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    white-space: nowrap;
   }
 
   /* 좌측 상단 무기 HUD */
   #hud_weapon_status {
-    position: fixed; top: 52px; left: 10px; z-index: 20; pointer-events: none;
+    position: fixed; top: 42px; left: 10px; z-index: 20;
     background: rgba(12, 16, 22, 0.78); border: 1px solid rgba(255,255,255,0.16);
     border-radius: 8px; padding: 8px 11px; font-size: 11.5px; line-height: 1.48;
     min-width: 195px; color: #e5e7eb;
   }
   #hud_weapon_status .title { font-weight: 800; font-size: 12.5px; color: #f8fafc; }
   #hud_weapon_status .sub { color: #cbd5e1; }
-  #hud_weapon_status .warn { color: #fbbf24; font-weight: 700; }
   #hud_weapon_status .crit { color: #f87171; font-weight: 800; }
 
   /* 상단 테스트/토글 바 */
   #touch-top-bar {
-    position: fixed; top: 8px; left: 10px; right: 10px; z-index: 30;
-    display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; pointer-events: none;
+    position: fixed; top: 8px; right: 10px; z-index: 30;
+    display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end;
+    max-width: 66vw; pointer-events: none;
   }
   #touch-top-bar .touch-btn {
-    pointer-events: auto; padding: 5px 9px; font-size: 11px; font-weight: 700;
+    pointer-events: auto; padding: 5px 8px; font-size: 11px; font-weight: 700;
     border-radius: 6px; border: 1px solid rgba(255,255,255,0.22);
     background: rgba(20, 26, 36, 0.78); color: #e2e8f0; cursor: pointer;
+    touch-action: none;
   }
   #touch-top-bar .touch-btn.active { background: rgba(37, 99, 235, 0.85); border-color: #93c5fd; }
 
@@ -268,110 +303,115 @@
 </style>
 </head>
 <body>
+<div id="game-root">
 
-<div id="vitals-blur"></div>
-<div id="blood-flash"></div>
-<div id="mask-fog"></div>
+  <div id="vitals-blur"></div>
+  <div id="blood-flash"></div>
+  <div id="mask-fog"></div>
 
-<!-- 양안 MOPP-4 방독면 SVG -->
-<svg id="gasmask-overlay" viewBox="0 0 1000 600" preserveAspectRatio="none">
-  <defs>
-    <mask id="binocular-mask">
-      <rect width="1000" height="600" fill="white" />
-      <ellipse cx="330" cy="300" rx="198" ry="222" fill="black" />
-      <ellipse cx="670" cy="300" rx="198" ry="222" fill="black" />
-    </mask>
-  </defs>
-  <rect width="1000" height="600" fill="rgba(8,10,12,0.92)" mask="url(#binocular-mask)" />
-  <ellipse cx="330" cy="300" rx="198" ry="222" fill="none" stroke="rgba(40,46,52,0.95)" stroke-width="14" />
-  <ellipse cx="670" cy="300" rx="198" ry="222" fill="none" stroke="rgba(40,46,52,0.95)" stroke-width="14" />
-  <rect x="486" y="185" width="28" height="230" rx="12" fill="rgba(16,18,22,0.52)" />
-</svg>
+  <!-- 양안 MOPP-4 방독면 SVG -->
+  <svg id="gasmask-overlay" viewBox="0 0 1000 600" preserveAspectRatio="none">
+    <defs>
+      <mask id="binocular-mask">
+        <rect width="1000" height="600" fill="white" />
+        <ellipse cx="330" cy="300" rx="198" ry="222" fill="black" />
+        <ellipse cx="670" cy="300" rx="198" ry="222" fill="black" />
+      </mask>
+    </defs>
+    <rect width="1000" height="600" fill="rgba(8,10,12,0.92)" mask="url(#binocular-mask)" />
+    <ellipse cx="330" cy="300" rx="198" ry="222" fill="none" stroke="rgba(40,46,52,0.95)" stroke-width="14" />
+    <ellipse cx="670" cy="300" rx="198" ry="222" fill="none" stroke="rgba(40,46,52,0.95)" stroke-width="14" />
+    <rect x="486" y="185" width="28" height="230" rx="12" fill="rgba(16,18,22,0.52)" />
+  </svg>
 
-<div id="crosshair"></div>
-<div id="touch-charge-ring"><span>찌르기 준비</span></div>
-<div id="thrust-charge"><div id="thrust-charge-fill"></div></div>
-<div id="grab-alert">붙잡힘! 밀치기(V / 밀치기 버튼)로 떨쳐내세요!</div>
-<div id="tourniquet-alert"></div>
-<div id="interact-prompt"></div>
-<div id="listen-indicator"></div>
-<div id="toast"></div>
+  <div id="crosshair"></div>
+  <div id="touch-charge-ring"><div class="ring-inner"></div><span class="ring-text">찌르기 준비</span></div>
+  <div id="thrust-charge"><div id="thrust-charge-fill"></div></div>
+  <div id="grab-alert">붙잡힘! 밀치기(V / 밀치기 버튼)로 떨쳐내세요!</div>
+  <div id="tourniquet-alert"></div>
+  <div id="interact-prompt"></div>
+  <div id="listen-indicator"></div>
+  <div id="toast"></div>
 
-<div id="hud_weapon_status"></div>
+  <div id="touch-debug">PTR:0 | MODE:IDLE | LAST:0,0 | CANCEL:0</div>
+  <div id="hud_weapon_status"></div>
 
-<!-- 상단 테스트/설정 바 -->
-<div id="touch-top-bar">
-  <button class="touch-btn" id="btn-direct-only">직접칼:OFF</button>
-  <button class="touch-btn" id="btn-mute">소리:ON</button>
-  <button class="touch-btn" id="btn-z-minus">좀비 -</button>
-  <button class="touch-btn" id="btn-z-plus">좀비 +</button>
-  <button class="touch-btn" id="btn-respawn">리스폰(H)</button>
-  <button class="touch-btn" id="btn-bite">강제물림(J)</button>
-  <button class="touch-btn" id="btn-reset">초기화</button>
-</div>
-
-<!-- 좌측 하단 WASD -->
-<div id="touch-dpad">
-  <button class="dpad-btn" id="btn-w">W</button>
-  <button class="dpad-btn" id="btn-a">A</button>
-  <button class="dpad-btn" id="btn-s">S</button>
-  <button class="dpad-btn" id="btn-d">D</button>
-  <button class="dpad-btn" id="btn-run">SHIFT 달리기</button>
-</div>
-
-<!-- 우측 액션 버튼 -->
-<div id="touch-actions">
-  <button class="act-btn" id="btn-listen">엿듣기(Q)</button>
-  <button class="act-btn" id="btn-interact">상호작용(E)</button>
-  <button class="act-btn" id="btn-inv">가방(I)</button>
-
-  <button class="act-btn" id="btn-tab">상태(Tab)</button>
-  <button class="act-btn" id="btn-mask">방독면(F)</button>
-  <button class="act-btn" id="btn-tourniquet">지혈대(T)</button>
-
-  <button class="act-btn" id="btn-firemode">단발</button>
-  <button class="act-btn" id="btn_reload_clear">장전(R)</button>
-  <button class="act-btn" id="btn_fire">발사</button>
-
-  <button class="act-btn" id="btn-melee" style="grid-column:1 / span 2;">밀치기(V)</button>
-</div>
-
-<!-- 하단 퀵슬롯 -->
-<div id="quickslot-bar">
-  <button class="qs-btn active" id="qs-1" data-slot="0"><span class="num">1</span><span class="lbl">권총</span></button>
-  <button class="qs-btn" id="qs-2" data-slot="1"><span class="num">2</span><span class="lbl">칼 없음</span></button>
-  <button class="qs-btn" id="qs-3" data-slot="2"><span class="num">3</span><span class="lbl">지혈대</span></button>
-  <button class="qs-btn" id="qs-4" data-slot="3"><span class="num">4</span><span class="lbl">연고/붕대</span></button>
-  <button class="qs-btn" id="qs-5" data-slot="4"><span class="num">5</span><span class="lbl">생수</span></button>
-  <button class="qs-btn" id="qs-6" data-slot="5"><span class="num">6</span><span class="lbl">식량</span></button>
-</div>
-
-<!-- 상태창 -->
-<div id="status-panel">
-  <div class="panel-header">
-    <strong>생체 &amp; 감염 상태 (Tab)</strong>
-    <button class="panel-close" id="close-status">닫기</button>
+  <!-- 상단 테스트/토글 바 -->
+  <div id="touch-top-bar">
+    <button class="touch-btn active" id="btn-debug">디버그:ON</button>
+    <button class="touch-btn" id="btn-direct-only">직접칼:OFF</button>
+    <button class="touch-btn" id="btn-mute">소리:ON</button>
+    <button class="touch-btn" id="btn-z-minus">좀비 -</button>
+    <button class="touch-btn" id="btn-z-plus">좀비 +</button>
+    <button class="touch-btn" id="btn-respawn">리스폰(H)</button>
+    <button class="touch-btn" id="btn-bite">강제물림(J)</button>
+    <button class="touch-btn" id="btn-reset">초기화</button>
   </div>
-  <div id="status-content"></div>
-</div>
 
-<!-- 인벤토리 -->
-<div id="inventory-panel">
-  <div class="panel-header">
-    <strong id="inv-title">인벤토리 (0/12 · 0.0/8.0kg)</strong>
-    <button class="panel-close" id="close-inv">닫기</button>
+  <!-- 좌측 하단 WASD -->
+  <div id="touch-dpad">
+    <button class="dpad-btn" id="btn-w">W</button>
+    <button class="dpad-btn" id="btn-a">A</button>
+    <button class="dpad-btn" id="btn-s">S</button>
+    <button class="dpad-btn" id="btn-d">D</button>
+    <button class="dpad-btn" id="btn-run">SHIFT 달리기</button>
   </div>
-  <div id="inv-list"></div>
-</div>
 
-<!-- 시작 오버레이 -->
-<div id="center-overlay">
-  <h1>1인칭 생존 호러 테스트 룸</h1>
-  <p>
-    총기(1번): 중앙 조준점 + 발사 버튼 전용 / 칼(2번): 화면 터치 위치 직접 베기(탭)·찌르기(0.24초 홀드), 드래그(12px↑)는 시점 회전.<br/>
-    앞 탁자에서 식칼(21cm)·사시미칼(30cm)을 주워 테스트할 수 있습니다.
-  </p>
-  <button id="start-btn">테스트 시작 (터치 / 마우스)</button>
+  <!-- 우측 액션 버튼 -->
+  <div id="touch-actions">
+    <button class="act-btn" id="btn-listen">엿듣기(Q)</button>
+    <button class="act-btn" id="btn-interact">상호작용(E)</button>
+    <button class="act-btn" id="btn-inv">가방(I)</button>
+
+    <button class="act-btn" id="btn-tab">상태(Tab)</button>
+    <button class="act-btn" id="btn-mask">방독면(F)</button>
+    <button class="act-btn" id="btn-tourniquet">지혈대(T)</button>
+
+    <button class="act-btn" id="btn-firemode">단발</button>
+    <button class="act-btn" id="btn_reload_clear">장전(R)</button>
+    <button class="act-btn" id="btn_fire">발사</button>
+
+    <button class="act-btn" id="btn-melee" style="grid-column:1 / span 2;">밀치기(V)</button>
+  </div>
+
+  <!-- 하단 퀵슬롯 -->
+  <div id="quickslot-bar">
+    <button class="qs-btn active" id="qs-1" data-slot="0"><span class="num">1</span><span class="lbl">권총</span></button>
+    <button class="qs-btn" id="qs-2" data-slot="1"><span class="num">2</span><span class="lbl">칼 없음</span></button>
+    <button class="qs-btn" id="qs-3" data-slot="2"><span class="num">3</span><span class="lbl">지혈대</span></button>
+    <button class="qs-btn" id="qs-4" data-slot="3"><span class="num">4</span><span class="lbl">치료</span></button>
+    <button class="qs-btn" id="qs-5" data-slot="4"><span class="num">5</span><span class="lbl">물</span></button>
+    <button class="qs-btn" id="qs-6" data-slot="5"><span class="num">6</span><span class="lbl">식량</span></button>
+  </div>
+
+  <!-- 상태창 -->
+  <div id="status-panel">
+    <div class="panel-header">
+      <strong>생체 &amp; 감염 상태 (Tab)</strong>
+      <button class="panel-close" id="close-status">닫기</button>
+    </div>
+    <div id="status-content"></div>
+  </div>
+
+  <!-- 인벤토리 -->
+  <div id="inventory-panel">
+    <div class="panel-header">
+      <strong id="inv-title">인벤토리 (0/12 · 0.0/8.0kg)</strong>
+      <button class="panel-close" id="close-inv">닫기</button>
+    </div>
+    <div id="inv-list"></div>
+  </div>
+
+  <!-- 시작 오버레이 -->
+  <div id="center-overlay">
+    <h1>1인칭 생존 호러 테스트 룸</h1>
+    <p>
+      총기(1번): 중앙 조준점 + 발사 버튼 전용 / 칼(2번): 화면 터치 위치 직접 베기(탭)·찌르기(0.24초 홀드), 16px↑ 드래그는 시점 회전.<br/>
+      앞 탁자에서 식칼(21cm)·사시미칼(30cm)을 주워 테스트할 수 있습니다.
+    </p>
+    <button id="start-btn">테스트 시작 (터치 / 마우스)</button>
+  </div>
+
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -379,7 +419,7 @@
 (() => {
   'use strict';
 
-  /* ==================== 고정 패치 상수 (수정 금지) ==================== */
+  /* ==================== 고정 패치 상수 ==================== */
   const TOUCH_AIM_PATCH = {
     gunAim: {
       mode: "crosshair_center",
@@ -390,7 +430,7 @@
     knifeAim: {
       mode: "touch_point_raycast",
       showCrosshair: false,
-      dragCancelThresholdPx: 12,
+      dragCancelThresholdPx: 16,
       thrustHoldMinMs: 240,
       maxHorizontalAimOffsetDeg: 42,
       trackByPointerId: true,
@@ -557,6 +597,7 @@
   const MAX_INV_KG = 8.0;
   const NORMAL_HFOV_DEG = 92;
   const MASK_HFOV_DEG = 65;
+  const ORPHAN_POINTER_MS = 2000;
 
   function mulberry32(seed) {
     let a = seed >>> 0;
@@ -631,6 +672,7 @@
   };
 
   /* ==================== Three.js 씬 & 카메라 (동적 hFOV 92°) ==================== */
+  const gameRoot = document.getElementById('game-root');
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x14171c);
   scene.fog = new THREE.Fog(0x14171c, 12, 34);
@@ -642,7 +684,7 @@
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
-  document.body.appendChild(renderer.domElement);
+  gameRoot.insertBefore(renderer.domElement, gameRoot.firstChild);
 
   function updateCameraHorizontalFov(hFovDeg) {
     const aspect = Math.max(0.5, window.innerWidth / Math.max(1, window.innerHeight));
@@ -664,22 +706,18 @@
 
   /* ==================== 맵 (회색 테스트 룸 + 문 + 자판기 + 편의점) ==================== */
   const wallOccluders = []; // 바닥 제외 (crawler raycast 차폐 방지)
-  const staticColliders = []; // { minX, maxX, minZ, maxZ }
+  const staticColliders = [];
 
   const matFloor = new THREE.MeshStandardMaterial({ color: 0x3b4048, roughness: 0.92 });
   const matWall  = new THREE.MeshStandardMaterial({ color: 0x626973, roughness: 0.85 });
   const matStoreFloor = new THREE.MeshStandardMaterial({ color: 0x525861, roughness: 0.85 });
   const matStoreWall  = new THREE.MeshStandardMaterial({ color: 0x79828e, roughness: 0.8 });
 
-  // 바닥 & 천장 (wallOccluders에 넣지 않음!)
   const floorMain = new THREE.Mesh(new THREE.PlaneGeometry(ROOM_HALF * 2, ROOM_HALF * 2), matFloor);
-  floorMain.rotation.x = -Math.PI / 2;
-  scene.add(floorMain);
+  floorMain.rotation.x = -Math.PI / 2; scene.add(floorMain);
 
   const floorStore = new THREE.Mesh(new THREE.PlaneGeometry(STORE_MAX_X - STORE_MIN_X, STORE_HALF_Z * 2), matStoreFloor);
-  floorStore.rotation.x = -Math.PI / 2;
-  floorStore.position.set((STORE_MIN_X + STORE_MAX_X) / 2, 0.002, 0);
-  scene.add(floorStore);
+  floorStore.rotation.x = -Math.PI / 2; floorStore.position.set((STORE_MIN_X + STORE_MAX_X) / 2, 0.002, 0); scene.add(floorStore);
 
   const ceilMain = new THREE.Mesh(new THREE.PlaneGeometry(ROOM_HALF * 2, ROOM_HALF * 2), matWall);
   ceilMain.rotation.x = Math.PI / 2; ceilMain.position.y = 4.6; scene.add(ceilMain);
@@ -699,23 +737,19 @@
     return m;
   }
 
-  // 테스트 룸 외벽
   addWallBox(ROOM_HALF * 2, 4.6, 0.3, 0, 2.3, -ROOM_HALF, matWall);
   addWallBox(ROOM_HALF * 2, 4.6, 0.3, 0, 2.3,  ROOM_HALF, matWall);
   addWallBox(0.3, 4.6, ROOM_HALF * 2, -ROOM_HALF, 2.3, 0, matWall);
 
-  // 동쪽 벽 (문 개구부 z: -1.3 ~ +1.3)
   const sideLen = ROOM_HALF - DOOR_HALF_W;
   addWallBox(0.3, 4.6, sideLen, ROOM_HALF, 2.3, -(DOOR_HALF_W + sideLen / 2), matWall);
   addWallBox(0.3, 4.6, sideLen, ROOM_HALF, 2.3,  (DOOR_HALF_W + sideLen / 2), matWall);
   addWallBox(0.3, 4.6 - DOOR_HEIGHT, DOOR_HALF_W * 2, ROOM_HALF, DOOR_HEIGHT + (4.6 - DOOR_HEIGHT) / 2, 0, matWall);
 
-  // 편의점 외벽
   addWallBox(STORE_MAX_X - STORE_MIN_X, STORE_HEIGHT, 0.3, 17.5, STORE_HEIGHT / 2, -STORE_HALF_Z, matStoreWall);
   addWallBox(STORE_MAX_X - STORE_MIN_X, STORE_HEIGHT, 0.3, 17.5, STORE_HEIGHT / 2,  STORE_HALF_Z, matStoreWall);
   addWallBox(0.3, STORE_HEIGHT, STORE_HALF_Z * 2, STORE_MAX_X, STORE_HEIGHT / 2, 0, matStoreWall);
 
-  // 여닫이 문 (Pivot)
   const doorState = { isOpen: false, angle: 0, targetAngle: 0 };
   const doorPivot = new THREE.Group();
   doorPivot.position.set(ROOM_HALF, 0, -DOOR_HALF_W);
@@ -728,7 +762,6 @@
   doorMesh.userData.surfaceType = 'door';
   doorPivot.add(doorMesh);
 
-  // 시작 탁자 (-1.9, 0.43, 5.2) + 식칼/사시미칼 드롭 오브젝트
   addWallBox(1.8, 0.86, 0.9, -1.9, 0.43, 5.2, new THREE.MeshStandardMaterial({ color: 0x5b4b3a, roughness: 0.85 }), true, true);
 
   const worldPickups = [];
@@ -756,14 +789,12 @@
   createWorldKnifeMesh('kitchen_knife', -2.25, 0.86, 5.2);
   createWorldKnifeMesh('sashimi_knife', -1.55, 0.86, 5.2);
 
-  // 자판기 (9.65, 0, -3.1)
   const vending = {
     pos: new THREE.Vector3(9.65, 0, -3.1),
     hp: 2, looted: false,
     mesh: addWallBox(1.05, 2.05, 1.25, 9.65, 1.025, -3.1, new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.5 }), true, true)
   };
 
-  // 편의점 진열대 3개, 냉장고, 카운터
   const storeContainers = [];
   function addContainer(label, zone, w, h, d, x, y, z, color) {
     const mesh = addWallBox(w, h, d, x, y, z, new THREE.MeshStandardMaterial({ color, roughness: 0.7 }), true, true);
@@ -775,7 +806,7 @@
   addContainer("편의점 냉장고",   "fridge",  0.85, 2.2, 3.6, 23.8, 1.1,   -2.4, 0x334155);
   addContainer("편의점 카운터",   "counter_storage", 1.2, 1.05, 3.2, 13.0, 0.525, 4.5, 0x64748b);
 
-  /* ==================== 1인칭 무기 뷰모델 (엄격 분리) ==================== */
+  /* ==================== 1인칭 무기 뷰모델 ==================== */
   const gunViewModel = new THREE.Group();
   const gunSlide = new THREE.Mesh(
     new THREE.BoxGeometry(0.055, 0.065, 0.25),
@@ -816,7 +847,7 @@
   const player = {
     pos: new THREE.Vector3(-4.5, EYE_HEIGHT, 6.5),
     yaw: -0.4, pitch: 0,
-    radius: MELEE_REACH_PATCH.geometry.playerRadiusM, // 0.28m
+    radius: MELEE_REACH_PATCH.geometry.playerRadiusM,
     stamina: 100, hunger: 85, thirst: 82, heat: 36.7, cold: 0, bpm: 74,
     maskOn: false,
     infected: false, infectionType: null,
@@ -828,9 +859,9 @@
   };
 
   const pistolState = {
-    mag: MELEE_CONFIG_PATCH.policePistolEarlyBalance.startMagAmmo, // 5
+    mag: MELEE_CONFIG_PATCH.policePistolEarlyBalance.startMagAmmo,
     magMax: 15,
-    reserve: MELEE_CONFIG_PATCH.policePistolEarlyBalance.startReserveAmmo, // 2
+    reserve: MELEE_CONFIG_PATCH.policePistolEarlyBalance.startReserveAmmo,
     fireCooldown: 0,
     fouling: 0.08, heat: 0.0, magWear: 0.1,
     malfunction: null, clearTimer: 0,
@@ -865,9 +896,10 @@
     { itemId: "energy_bar" }
   ];
   let activeSlot = 0;
-  let ownedKnives = {}; // { kitchen_knife: state, sashimi_knife: state }
+  let ownedKnives = {};
   let activeKnifeId = null;
   let touchKnifeDirectOnly = false;
+  let debugVisible = true;
 
   function addItemToInventory(id, qty = 1) {
     const def = ITEM_DEFS[id]; if (!def) return false;
@@ -916,14 +948,13 @@
     return inventory.reduce((s, it) => s + (ITEM_DEFS[it.id]?.kg || 0) * it.qty, 0);
   }
 
-  // 초기 지급품
   addItemToInventory("pistol_9mm", 1);
   addItemToInventory("tourniquet", 1);
   addItemToInventory("bandage_gauze", 1);
   addItemToInventory("water_500ml", 1);
   addItemToInventory("energy_bar", 1);
 
-  /* ==================== 조준 모드 판별 & 뷰모델/UI 동기화 ==================== */
+  /* ==================== 조준 모드 & 뷰모델 동기화 ==================== */
   function getActiveItemId() {
     const id = quickslots[activeSlot]?.itemId || null;
     if (!id) return null;
@@ -947,8 +978,8 @@
     kitchenKnifeVM.visible = (mode === 'knife' && id === 'kitchen_knife');
     sashimiKnifeVM.visible = (mode === 'knife' && id === 'sashimi_knife');
 
-    const ch = document.getElementById('crosshair');
-    ch.style.display = (mode === 'gun' && TOUCH_AIM_PATCH.gunAim.showCrosshair) ? 'block' : 'none';
+    document.getElementById('crosshair').style.display =
+      (mode === 'gun' && TOUCH_AIM_PATCH.gunAim.showCrosshair) ? 'block' : 'none';
 
     const btnFire = document.getElementById('btn_fire');
     const btnReload = document.getElementById('btn_reload_clear');
@@ -993,28 +1024,19 @@
     root.add(bodyPivot);
 
     const legs = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.86, 0.24), matCloth);
-    legs.position.y = 0.43;
-    bodyPivot.add(legs);
+    legs.position.y = 0.43; bodyPivot.add(legs);
 
     const torso = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.62, 0.28), matCloth);
-    torso.position.y = 1.15;
-    torso.userData = { part: 'BODY' };
-    bodyPivot.add(torso);
+    torso.position.y = 1.15; torso.userData = { part: 'BODY' }; bodyPivot.add(torso);
 
     const spine = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.50, 0.14), matSpine);
-    spine.position.set(0, 1.12, -0.15);
-    spine.userData = { part: 'SPINE' };
-    bodyPivot.add(spine);
+    spine.position.set(0, 1.12, -0.15); spine.userData = { part: 'SPINE' }; bodyPivot.add(spine);
 
     const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.095, 0.14, 10), matNeck);
-    neck.position.y = 1.50;
-    neck.userData = { part: 'NECK' };
-    bodyPivot.add(neck);
+    neck.position.y = 1.50; neck.userData = { part: 'NECK' }; bodyPivot.add(neck);
 
     const head = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.26, 0.24), matSkin);
-    head.position.y = 1.69;
-    head.userData = { part: 'HEAD' };
-    bodyPivot.add(head);
+    head.position.y = 1.69; head.userData = { part: 'HEAD' }; bodyPivot.add(head);
 
     const armL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.56, 0.12), matSkin);
     armL.position.set(-0.31, 1.18, 0.20); armL.rotation.x = -1.1;
@@ -1026,8 +1048,8 @@
     const zObj = {
       root, bodyPivot, legs, torso, spine, neck, head,
       hitMeshes: [head, neck, spine, torso],
-      state: 'IDLE', // IDLE, CHASE, CRAWLING, DEAD
-      radius: MELEE_REACH_PATCH.geometry.zombieRadiusM, // 0.28m
+      state: 'IDLE',
+      radius: MELEE_REACH_PATCH.geometry.zombieRadiusM,
       speed: 1.45 + rng() * 0.45,
       crawlSpeed: 0.62,
       neckSever: 0,
@@ -1100,8 +1122,7 @@
     if (dist < 0.001) return true;
     losRay.set(fromVec, dir.normalize());
     losRay.far = dist;
-    const hits = losRay.intersectObjects(getActiveOccluders(), false);
-    return hits.length === 0;
+    return losRay.intersectObjects(getActiveOccluders(), false).length === 0;
   }
 
   function getSurfaceDistance(z, useAutoDip = false) {
@@ -1122,7 +1143,6 @@
       if (z.state === 'DEAD') return;
       const d = Math.hypot(z.root.position.x - origin.x, z.root.position.z - origin.z);
       if (d <= radiusM) {
-        // 이미 경계/추격 중인 좀비는 aggroDelay를 리셋하지 않음(총성 멈춤 방지)
         if (!z.alerted) {
           z.alerted = true;
           z.aggroDelay = 0.25 + Math.random() * 0.65;
@@ -1132,7 +1152,7 @@
     });
   }
 
-  /* ==================== CQB 비말 & 20초 지혈대 프로토콜 ==================== */
+  /* ==================== CQB 비말 & 20초 지혈대 ==================== */
   function triggerBloodFlash() {
     const el = document.getElementById('blood-flash');
     el.style.opacity = '1';
@@ -1140,8 +1160,7 @@
   }
 
   function checkDropletExposure(z, baseChance) {
-    const dist = getSurfaceDistance(z, false);
-    if (dist > CQB_SPLASH_DIST) return;
+    if (getSurfaceDistance(z, false) > CQB_SPLASH_DIST) return;
     if (player.maskOn) {
       showToast('MOPP-4 방독면이 혈액 비말을 차단했습니다.');
       return;
@@ -1180,12 +1199,12 @@
     consumeInventoryItem('tourniquet');
     player.tourniquetActive = true;
     player.tourniquetTimer = 0;
-    player.amputationTimer = 7200; // 2시간 (시뮬레이션 가속)
+    player.amputationTimer = 7200;
     showToast('5cm 상단 전술 지혈 완료! 전신 확산 정지 — 2시간 내 절단 대기.');
     refreshQuickslotLabels();
   }
 
-  /* ==================== 스파크/리플 시각 피드백 ==================== */
+  /* ==================== 스파크 · (0,0) 원천 차단 리플/차지 링 ==================== */
   const sparks = [];
   function spawnSpark(point, colorHex = 0xffdd88) {
     const m = new THREE.Mesh(
@@ -1197,22 +1216,45 @@
     sparks.push({ mesh: m, life: 0.25 });
   }
 
-  function spawnTouchRipple(clientX, clientY, type, labelText = '') {
+  function isValidScreenPoint(x, y) {
+    return Number.isFinite(x) && Number.isFinite(y) && !(x === 0 && y === 0);
+  }
+
+  const chargeRingEl = document.getElementById('touch-charge-ring');
+
+  function showChargeRing(x, y) {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || (x === 0 && y === 0)) return;
+    chargeRingEl.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
+    chargeRingEl.style.display = 'block';
+  }
+
+  function hideChargeRing() {
+    chargeRingEl.style.display = 'none';
+  }
+
+  function spawnTouchRipple(x, y, type, labelText = '') {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || (x === 0 && y === 0)) return;
+    const durSec = TOUCH_AIM_PATCH.knifeAim.rippleDurationSec;
+
     const r = document.createElement('div');
     r.className = `touch-ripple ${type}`;
-    r.style.left = `${clientX}px`;
-    r.style.top = `${clientY}px`;
-    r.style.animationDuration = `${TOUCH_AIM_PATCH.knifeAim.rippleDurationSec}s`;
-    document.body.appendChild(r);
-    setTimeout(() => r.remove(), TOUCH_AIM_PATCH.knifeAim.rippleDurationSec * 1000 + 40);
+    r.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
+    const inner = document.createElement('div');
+    inner.className = 'ripple-inner';
+    inner.style.animationDuration = `${durSec}s`;
+    r.appendChild(inner);
+    gameRoot.appendChild(r);
+    setTimeout(() => r.remove(), durSec * 1000 + 50);
 
     if (labelText && TOUCH_AIM_PATCH.knifeAim.showOutOfReachDistanceLabel) {
       const lbl = document.createElement('div');
       lbl.className = 'touch-ripple-label';
-      lbl.textContent = labelText;
-      lbl.style.left = `${clientX}px`;
-      lbl.style.top = `${clientY}px`;
-      document.body.appendChild(lbl);
+      lbl.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
+      const lInner = document.createElement('div');
+      lInner.className = 'label-inner';
+      lInner.textContent = labelText;
+      lbl.appendChild(lInner);
+      gameRoot.appendChild(lbl);
       setTimeout(() => lbl.remove(), 580);
     }
   }
@@ -1233,7 +1275,6 @@
       return;
     }
 
-    // 기능고장 판정
     const mult = (1 + pistolState.fouling * 0.6) * (1 + pistolState.heat * 0.4) * (1 + pistolState.magWear * 0.3);
     for (const [k, def] of Object.entries(WEAPON_MALFUNCTIONS)) {
       if (Math.random() < def.baseProb * mult) {
@@ -1302,9 +1343,9 @@
         showToast(`칼 빼내는 중 (${cfg.extractTimeSec.toFixed(2)}초)...`);
         return;
       }
-      // 보유한 다른 칼로 교체
       const other = id === 'kitchen_knife' ? 'sashimi_knife' : 'kitchen_knife';
       if (ownedKnives[other]) {
+        resetAllCanvasPointers();
         activeKnifeId = other;
         quickslots[1].itemId = other;
         refreshQuickslotLabels();
@@ -1314,7 +1355,7 @@
     }
   }
 
-  /* ==================== 칼 공격 (터치 위치 직접 레이캐스트 + ±42° 클램프 + 쓸림) ==================== */
+  /* ==================== 칼 공격 (터치 좌표 3D 레이캐스트 + ±42° + 쓸림) ==================== */
   function clampRayHorizontalToCamera(rayDir, maxDeg) {
     const camFwd = new THREE.Vector3();
     camera.getWorldDirection(camFwd);
@@ -1359,7 +1400,6 @@
       }
       return 'crit';
     }
-    // BODY: 출혈 면역 + 짧은 경직/넉백
     applyZombieStagger(z, 0.72, sourceType === 'gun' ? 0.35 : 0.42);
     showToast('몸통 적중 (출혈 면역 · 짧은 경직)');
     return 'hit';
@@ -1420,17 +1460,16 @@
     ks.animDur = attackType === 'thrust' ? 0.24 : 0.28;
 
     const rect = renderer.domElement.getBoundingClientRect();
-    const cx = screenPt ? screenPt.clientX : rect.left + rect.width * 0.5;
-    const cy = screenPt ? screenPt.clientY : rect.top + rect.height * 0.5;
+    const hasTouchPt = screenPt && isValidScreenPoint(screenPt.clientX, screenPt.clientY);
+    const cx = hasTouchPt ? screenPt.clientX : rect.left + rect.width * 0.5;
+    const cy = hasTouchPt ? screenPt.clientY : rect.top + rect.height * 0.5;
     const ndcX = ((cx - rect.left) / rect.width) * 2 - 1;
     const ndcY = -((cy - rect.top) / rect.height) * 2 + 1;
 
-    // 뷰모델 방향 추종 (±0.35 rad)
     const maxFollow = TOUCH_AIM_PATCH.knifeAim.viewmodelFollowRadMax;
     ks.followYaw = THREE.MathUtils.clamp(-ndcX * maxFollow, -maxFollow, maxFollow);
     ks.followPitch = THREE.MathUtils.clamp(ndcY * maxFollow * 0.85, -maxFollow, maxFollow);
 
-    // 3D 레이 생성 + 수평 ±42° 클램프
     attackRay.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
     const tapRayDir = clampRayHorizontalToCamera(
       attackRay.ray.direction,
@@ -1439,14 +1478,12 @@
     attackRay.ray.direction.copy(tapRayDir);
     attackRay.far = 4.0;
 
-    // 기어가는 좀비 auto_dip 판정
     const autoDip = tapRayDir.y < -0.22;
     player.autoDipActive = autoDip;
 
     const activeReach = attackType === 'thrust' ? rCfg.thrustSurfaceReachM : rCfg.slashSurfaceReachM;
     triggerNoiseWave(player.pos, cfg.noiseRadiusM);
 
-    // 문/벽 차폐(바닥 제외)
     const occHits = attackRay.intersectObjects(getActiveOccluders(), false);
     const occDist = occHits.length > 0 ? occHits[0].distance : Infinity;
 
@@ -1454,21 +1491,18 @@
     const aliveMeshes = aliveZombies.flatMap(z => z.hitMeshes);
     const zHits = attackRay.intersectObjects(aliveMeshes, false);
 
-    // 1) 닫힌 문/벽이 먼저 맞고 사거리 내인 경우
     if (occHits.length > 0 && occDist < (zHits.length > 0 ? zHits[0].distance : Infinity) && occDist <= activeReach + 0.28) {
       SFX.knifeDoor();
       spawnSpark(occHits[0].point, 0x9ea6b2);
       damageKnifeDurability(ks, cfg, cfg.durabilityLossBoneOrDoor, false);
-      if (screenPt) spawnTouchRipple(cx, cy, 'wall');
+      if (hasTouchPt) spawnTouchRipple(cx, cy, 'wall');
       showToast(occHits[0].object === doorMesh ? '닫힌 문에 막혔습니다! (내구도 감소)' : '벽에 부딪힘 (내구도 감소)');
       return;
     }
 
-    // 2) 레이에 직접 맞은 좀비 확인
     let primaryZ = null;
     let primaryPart = 'BODY';
     let primaryHitPt = null;
-
     if (zHits.length > 0 && zHits[0].distance < occDist) {
       primaryZ = zHits[0].object.userData.zombie;
       primaryPart = zHits[0].object.userData.part;
@@ -1478,23 +1512,20 @@
     if (primaryZ) {
       const useDip = autoDip || primaryZ.state === 'CRAWLING';
       const dSurface = getSurfaceDistance(primaryZ, useDip);
-      const blocked = isSeparatedByClosedDoor(player.pos.x, primaryZ.root.position.x);
 
-      if (blocked) {
+      if (isSeparatedByClosedDoor(player.pos.x, primaryZ.root.position.x)) {
         SFX.knifeDoor();
-        if (screenPt) spawnTouchRipple(cx, cy, 'wall');
+        if (hasTouchPt) spawnTouchRipple(cx, cy, 'wall');
         showToast('닫힌 문 너머는 공격할 수 없습니다.');
         return;
       }
 
       if (dSurface > activeReach) {
-        // 사거리 밖 → 허공 스윙 + 거리 초과 피드백
         attackType === 'thrust' ? SFX.knifeThrust() : SFX.knifeSlash();
-        if (screenPt) spawnTouchRipple(cx, cy, 'far', `멀음 (${dSurface.toFixed(2)}m)`);
+        if (hasTouchPt) spawnTouchRipple(cx, cy, 'far', `멀음 (${dSurface.toFixed(2)}m)`);
         return;
       }
 
-      // 유효 적중!
       const isBone = (primaryPart === 'HEAD' || primaryPart === 'SPINE' || primaryPart === 'BODY');
       isBone ? SFX.knifeBone() : SFX.knifeFlesh();
       spawnSpark(primaryHitPt, primaryPart === 'BODY' ? 0xff8c1a : 0xff2a3c);
@@ -1503,9 +1534,8 @@
       damageKnifeDurability(ks, cfg, isBone ? cfg.durabilityLossBoneOrDoor : cfg.durabilityLossSoftHit, isBone);
       checkDropletExposure(primaryZ, cfg.dropletChanceIndoorNoMask);
 
-      if (screenPt) spawnTouchRipple(cx, cy, hitTier === 'crit' ? 'crit' : 'hit');
+      if (hasTouchPt) spawnTouchRipple(cx, cy, hitTier === 'crit' ? 'crit' : 'hit');
 
-      // 찌르기: 단일 타겟 전용 + 뼈 끼임 판정
       if (attackType === 'thrust') {
         if ((primaryPart === 'HEAD' || primaryPart === 'BODY') && Math.random() < cfg.stuckChanceOnHeadOrTorsoThrust) {
           ks.stuckInZombie = primaryZ;
@@ -1515,7 +1545,6 @@
         return;
       }
 
-      // 베기(Slash): 터치 레이 방향(tapRayDir) 기준 좌우 1~2구 쓸림(Cleave)
       const cl = rCfg.slashCleave;
       if (cl.enabled) {
         const tapXZ = new THREE.Vector2(tapRayDir.x, tapRayDir.z).normalize();
@@ -1545,7 +1574,6 @@
           const oMid = new THREE.Vector3(other.root.position.x, other.state === 'CRAWLING' ? 0.35 : 1.15, other.root.position.z);
           if (!hasClearLOS(pEye, oMid)) continue;
 
-          // 비치명 쓸림 저지
           extraCount++;
           applyZombieStagger(other, cl.extraStaggerSec, cl.extraKnockbackM);
           damageKnifeDurability(ks, cfg, cfg.durabilityLossSoftHit * cl.extraDurabilityMult, false);
@@ -1556,12 +1584,11 @@
       return;
     }
 
-    // 3) 직접 맞은 좀비가 없는 허공 스윙
     attackType === 'thrust' ? SFX.knifeThrust() : SFX.knifeSlash();
-    if (screenPt) spawnTouchRipple(cx, cy, 'far');
+    if (hasTouchPt) spawnTouchRipple(cx, cy, 'far');
   }
 
-  /* ==================== 밀치기(Shove) & 엿듣기(Listen) ==================== */
+  /* ==================== 밀치기 & 엿듣기 ==================== */
   function performShove() {
     if (player.shoveCooldown > 0 || player.stamina < 8) return;
     player.shoveCooldown = 0.75;
@@ -1616,22 +1643,18 @@
   }
 
   function findNearbyInteractable() {
-    // 1. 탁자 위 칼
     for (const p of worldPickups) {
       if (p.taken) continue;
       if (Math.hypot(p.pos.x - player.pos.x, p.pos.z - player.pos.z) < 2.2) {
         return { type: 'pickup', obj: p, label: `[E] ${ITEM_DEFS[p.id].name} 줍기` };
       }
     }
-    // 2. 문
     if (Math.hypot(ROOM_HALF - player.pos.x, 0 - player.pos.z) < 2.4) {
       return { type: 'door', label: doorState.isOpen ? '[E] 통로 문 닫기' : '[E] 통로 문 열기' };
     }
-    // 3. 자판기
     if (!vending.looted && Math.hypot(vending.pos.x - player.pos.x, vending.pos.z - player.pos.z) < 2.3) {
       return { type: 'vending', label: `[E] 자판기 파손/강제개방 (남은 내구 ${vending.hp})` };
     }
-    // 4. 편의점 컨테이너
     for (const c of storeContainers) {
       if (c.looted) continue;
       if (Math.hypot(c.pos.x - player.pos.x, c.pos.z - player.pos.z) < 2.4) {
@@ -1648,7 +1671,6 @@
       if (addItemToInventory(target.obj.id, 1)) {
         target.obj.taken = true;
         target.obj.mesh.visible = false;
-        activeSlot = 1;
         selectQuickslot(1);
         showToast(`${ITEM_DEFS[target.obj.id].name} 획득 및 장착!`);
       }
@@ -1686,21 +1708,16 @@
   function moveEntityWithWalls(pos, dx, dz, rad) {
     let nx = pos.x + dx;
     let nz = pos.z + dz;
-
     const inStore = pos.x > ROOM_HALF;
     const inDoorGap = Math.abs(nz) < (DOOR_HALF_W - rad);
 
     if (!inStore) {
       nx = Math.max(-ROOM_HALF + rad + 0.15, nx);
-      if (!doorState.isOpen || !inDoorGap) {
-        nx = Math.min(ROOM_HALF - rad - 0.15, nx);
-      }
+      if (!doorState.isOpen || !inDoorGap) nx = Math.min(ROOM_HALF - rad - 0.15, nx);
       nz = THREE.MathUtils.clamp(nz, -ROOM_HALF + rad + 0.15, ROOM_HALF - rad - 0.15);
     } else {
       nx = Math.min(STORE_MAX_X - rad - 0.15, nx);
-      if (!doorState.isOpen || !inDoorGap) {
-        nx = Math.max(STORE_MIN_X + rad + 0.15, nx);
-      }
+      if (!doorState.isOpen || !inDoorGap) nx = Math.max(STORE_MIN_X + rad + 0.15, nx);
       nz = THREE.MathUtils.clamp(nz, -STORE_HALF_Z + rad + 0.15, STORE_HALF_Z - rad - 0.15);
     }
 
@@ -1720,30 +1737,80 @@
     pos.x = nx; pos.z = nz;
   }
 
-  /* ==================== 입력: 키보드 + 포인터락 + 멀티터치 pointerId ==================== */
+  /* ==================== 단일 Pointer Events 캔버스 입력 상태머신 ==================== */
   let gameActive = false;
   const keys = { w: false, a: false, s: false, d: false, shift: false };
+
+  const canvasPointers = new Map();
+  const touchDebugState = { mode: 'IDLE', lastX: 0, lastY: 0, cancelCount: 0 };
+
+  function updateTouchDebug() {
+    const el = document.getElementById('touch-debug');
+    if (!debugVisible) { el.style.display = 'none'; return; }
+    el.style.display = 'block';
+    el.textContent = `PTR:${canvasPointers.size} | MODE:${touchDebugState.mode} | LAST:${Math.round(touchDebugState.lastX)},${Math.round(touchDebugState.lastY)} | CANCEL:${touchDebugState.cancelCount}`;
+  }
 
   function isUiElement(target) {
     if (!target || !target.closest) return false;
     return !!target.closest('button, .touch-btn, .dpad-btn, .act-btn, .qs-btn, #touch-dpad, #touch-actions, #touch-top-bar, #quickslot-bar, #status-panel, #inventory-panel, #center-overlay');
   }
 
-  // pointerId별 캔버스 터치 상태 추적 (멀티터치 안전)
-  const activeCanvasPointers = new Map();
-  const chargeRingEl = document.getElementById('touch-charge-ring');
-
-  function hideChargeRing() {
-    chargeRingEl.style.display = 'none';
+  function isModalOpen() {
+    return document.getElementById('status-panel').style.display === 'block' ||
+           document.getElementById('inventory-panel').style.display === 'block';
   }
 
-  renderer.domElement.addEventListener('pointerdown', (e) => {
-    if (!gameActive || player.dead) return;
-    if (isUiElement(e.target)) return;
-    if (document.getElementById('status-panel').style.display === 'block' ||
-        document.getElementById('inventory-panel').style.display === 'block') return;
+  function cleanupCanvasPointer(pointerId) {
+    const p = canvasPointers.get(pointerId);
+    if (p) {
+      if (p.holdTimer !== null) {
+        clearTimeout(p.holdTimer);
+        p.holdTimer = null;
+      }
+      canvasPointers.delete(pointerId);
+    }
+    if (canvasPointers.size === 0) hideChargeRing();
+    updateTouchDebug();
+  }
 
-    // 데스크톱 Pointer Lock 활성화 상태에서의 마우스 클릭 처리
+  function resetAllCanvasPointers(countAsCancel = false) {
+    if (countAsCancel && canvasPointers.size > 0) touchDebugState.cancelCount++;
+    for (const p of canvasPointers.values()) {
+      if (p.holdTimer !== null) clearTimeout(p.holdTimer);
+    }
+    canvasPointers.clear();
+    hideChargeRing();
+    updateTouchDebug();
+  }
+
+  function resolvePointerCoords(e, p) {
+    if (e && isValidScreenPoint(e.clientX, e.clientY)) {
+      return { x: e.clientX, y: e.clientY };
+    }
+    if (p && isValidScreenPoint(p.lastX, p.lastY)) {
+      return { x: p.lastX, y: p.lastY };
+    }
+    return null;
+  }
+
+  function sweepOrphanPointers() {
+    if (canvasPointers.size === 0) return;
+    const now = performance.now();
+    for (const [id, p] of canvasPointers.entries()) {
+      if (now - p.lastTs > ORPHAN_POINTER_MS) {
+        touchDebugState.cancelCount++;
+        cleanupCanvasPointer(id);
+      }
+    }
+  }
+
+  // 1) pointerdown (캔버스 전용 — setPointerCapture 미사용)
+  renderer.domElement.addEventListener('pointerdown', (e) => {
+    if (!gameActive || player.dead || isModalOpen()) return;
+    if (isUiElement(e.target)) return;
+
+    // 데스크톱 Pointer Lock 활성화 시 마우스 클릭 처리
     if (e.pointerType === 'mouse' && document.pointerLockElement === renderer.domElement) {
       if (e.button === 0) {
         const mode = getActiveAimMode();
@@ -1756,35 +1823,49 @@
       return;
     }
 
-    const aimMode = getActiveAimMode();
-    const isKnifeMode = (aimMode === 'knife');
+    if (!isValidScreenPoint(e.clientX, e.clientY)) return;
 
+    // 동일 pointerId 잔여 상태가 있으면 선제 정리
+    if (canvasPointers.has(e.pointerId)) cleanupCanvasPointer(e.pointerId);
+
+    const now = performance.now();
     const pState = {
       id: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
       lastX: e.clientX,
       lastY: e.clientY,
-      startTime: performance.now(),
-      mode: isKnifeMode ? 'PENDING' : 'LOOK',
-      chargeTimer: null
+      startTime: now,
+      lastTs: now,
+      isLook: false,
+      thrustReady: false,
+      holdTimer: null
     };
 
-    if (isKnifeMode) {
-      const ks = ownedKnives[getActiveItemId()];
-      pState.chargeTimer = setTimeout(() => {
-        const cur = activeCanvasPointers.get(e.pointerId);
-        if (!cur || cur.mode !== 'PENDING') return;
-        if (ks && (ks.stuckInZombie || ks.broken)) return;
-        chargeRingEl.style.left = `${cur.startX}px`;
-        chargeRingEl.style.top = `${cur.startY}px`;
-        chargeRingEl.style.display = 'block';
+    if (getActiveAimMode() === 'knife') {
+      const pid = e.pointerId;
+      pState.holdTimer = setTimeout(() => {
+        const cur = canvasPointers.get(pid);
+        if (!cur || cur.isLook) return;
+        const activeId = getActiveItemId();
+        const ks = ownedKnives[activeId];
+        if (!ks || ks.stuckInZombie || ks.broken) return;
+        cur.thrustReady = true;
+        touchDebugState.mode = 'HOLD';
+        touchDebugState.lastX = cur.lastX;
+        touchDebugState.lastY = cur.lastY;
+        showChargeRing(cur.lastX, cur.lastY);
+        updateTouchDebug();
       }, TOUCH_AIM_PATCH.knifeAim.thrustHoldMinMs);
     }
 
-    activeCanvasPointers.set(e.pointerId, pState);
-  }, { passive: false });
+    canvasPointers.set(e.pointerId, pState);
+    touchDebugState.lastX = e.clientX;
+    touchDebugState.lastY = e.clientY;
+    updateTouchDebug();
+  });
 
+  // 2) pointermove
   window.addEventListener('pointermove', (e) => {
     if (!gameActive || player.dead) return;
 
@@ -1794,46 +1875,86 @@
       return;
     }
 
-    const p = activeCanvasPointers.get(e.pointerId);
+    const p = canvasPointers.get(e.pointerId);
     if (!p) return;
+    p.lastTs = performance.now();
 
-    const dx = e.clientX - p.lastX;
-    const dy = e.clientY - p.lastY;
-    const distFromStart = Math.hypot(e.clientX - p.startX, e.clientY - p.startY);
+    const pt = resolvePointerCoords(e, p);
+    if (!pt) return;
 
-    // 12px 이상 이동 시 즉시 LOOK 모드로 전환 (드래그 중 칼질 방지)
-    if (p.mode === 'PENDING' && distFromStart >= TOUCH_AIM_PATCH.knifeAim.dragCancelThresholdPx) {
-      p.mode = 'LOOK';
-      if (p.chargeTimer) { clearTimeout(p.chargeTimer); p.chargeTimer = null; }
+    const dx = pt.x - p.lastX;
+    const dy = pt.y - p.lastY;
+    const distFromStart = Math.hypot(pt.x - p.startX, pt.y - p.startY);
+
+    if (!p.isLook && distFromStart >= TOUCH_AIM_PATCH.knifeAim.dragCancelThresholdPx) {
+      p.isLook = true;
+      p.thrustReady = false;
+      if (p.holdTimer !== null) { clearTimeout(p.holdTimer); p.holdTimer = null; }
       hideChargeRing();
+      touchDebugState.mode = 'LOOK';
     }
 
-    if (p.mode === 'LOOK') {
+    if (p.isLook || getActiveAimMode() !== 'knife') {
       player.yaw -= dx * 0.0042;
       player.pitch = THREE.MathUtils.clamp(player.pitch - dy * 0.0042, -1.42, 1.42);
     }
 
-    p.lastX = e.clientX;
-    p.lastY = e.clientY;
-  }, { passive: false });
+    p.lastX = pt.x;
+    p.lastY = pt.y;
+    touchDebugState.lastX = pt.x;
+    touchDebugState.lastY = pt.y;
+    updateTouchDebug();
+  });
 
-  function finishCanvasPointer(e, isCancel) {
-    const p = activeCanvasPointers.get(e.pointerId);
+  // 3) pointerup (try / finally 보장)
+  window.addEventListener('pointerup', (e) => {
+    const p = canvasPointers.get(e.pointerId);
     if (!p) return;
-    activeCanvasPointers.delete(e.pointerId);
-    if (p.chargeTimer) { clearTimeout(p.chargeTimer); p.chargeTimer = null; }
-    hideChargeRing();
+    try {
+      const pt = resolvePointerCoords(e, p);
+      if (pt) {
+        p.lastX = pt.x;
+        p.lastY = pt.y;
+        touchDebugState.lastX = pt.x;
+        touchDebugState.lastY = pt.y;
+      }
 
-    if (isCancel || p.mode !== 'PENDING') return;
-    if (getActiveAimMode() !== 'knife') return;
+      if (!p.isLook && getActiveAimMode() === 'knife' && pt) {
+        const heldMs = performance.now() - p.startTime;
+        const isThrust = p.thrustReady || heldMs >= TOUCH_AIM_PATCH.knifeAim.thrustHoldMinMs;
+        touchDebugState.mode = isThrust ? 'HOLD' : 'TAP';
+        performKnifeAttack(isThrust ? 'thrust' : 'slash', { clientX: pt.x, clientY: pt.y });
+      }
+    } finally {
+      cleanupCanvasPointer(e.pointerId);
+    }
+  });
 
-    const heldMs = performance.now() - p.startTime;
-    const attackType = heldMs >= TOUCH_AIM_PATCH.knifeAim.thrustHoldMinMs ? 'thrust' : 'slash';
-    performKnifeAttack(attackType, { clientX: e.clientX, clientY: e.clientY });
-  }
+  // 4) pointercancel (try / finally 보장)
+  window.addEventListener('pointercancel', (e) => {
+    if (!canvasPointers.has(e.pointerId)) return;
+    try {
+      touchDebugState.cancelCount++;
+    } finally {
+      cleanupCanvasPointer(e.pointerId);
+    }
+  });
 
-  window.addEventListener('pointerup', (e) => finishCanvasPointer(e, false));
-  window.addEventListener('pointercancel', (e) => finishCanvasPointer(e, true));
+  // 5) pointerleave (캔버스 이탈 시 안전 정리 — try / finally 보장)
+  renderer.domElement.addEventListener('pointerleave', (e) => {
+    if (!canvasPointers.has(e.pointerId)) return;
+    try {
+      touchDebugState.cancelCount++;
+    } finally {
+      cleanupCanvasPointer(e.pointerId);
+    }
+  });
+
+  // 포커스 이탈 / 백그라운드 전환 시 일괄 초기화
+  window.addEventListener('blur', () => resetAllCanvasPointers(true));
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) resetAllCanvasPointers(true);
+  });
   window.addEventListener('contextmenu', (e) => e.preventDefault());
 
   // 키보드
@@ -1866,11 +1987,25 @@
     if (k === 'shift') keys.shift = false;
   });
 
-  /* ==================== UI 버튼 바인딩 ==================== */
+  /* ==================== HUD / 조이스틱 버튼 바인딩 (Pointer Events 전용) ==================== */
   function bindHoldButton(id, onDown, onUp) {
     const el = document.getElementById(id);
-    el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); el.classList.add('pressed'); onDown(e); });
-    const end = (e) => { e.preventDefault(); e.stopPropagation(); el.classList.remove('pressed'); onUp(e); };
+    const activeIds = new Set();
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      activeIds.add(e.pointerId);
+      el.classList.add('pressed');
+      onDown(e);
+    });
+    const end = (e) => {
+      if (!activeIds.has(e.pointerId)) return;
+      e.preventDefault(); e.stopPropagation();
+      activeIds.delete(e.pointerId);
+      if (activeIds.size === 0) {
+        el.classList.remove('pressed');
+        onUp(e);
+      }
+    };
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', end);
     el.addEventListener('pointerleave', end);
@@ -1882,10 +2017,11 @@
   bindHoldButton('btn-d', () => { keys.d = true; }, () => { keys.d = false; });
   bindHoldButton('btn-run', () => { keys.shift = true; }, () => { keys.shift = false; });
 
-  // 발사 / 정면 칼질 보조 버튼
+  // 발사 / 보조 정면 칼질 버튼
   let fireBtnDownTime = 0;
   let fireBtnHoldInterval = null;
   const btnFire = document.getElementById('btn_fire');
+
   btnFire.addEventListener('pointerdown', (e) => {
     e.preventDefault(); e.stopPropagation();
     btnFire.classList.add('pressed');
@@ -1897,6 +2033,7 @@
       const bar = document.getElementById('thrust-charge');
       const fill = document.getElementById('thrust-charge-fill');
       bar.style.display = 'block';
+      if (fireBtnHoldInterval) clearInterval(fireBtnHoldInterval);
       fireBtnHoldInterval = setInterval(() => {
         const pct = Math.min(100, ((performance.now() - fireBtnDownTime) / TOUCH_AIM_PATCH.knifeAim.thrustHoldMinMs) * 100);
         fill.style.width = `${pct}%`;
@@ -1905,19 +2042,24 @@
       useActiveConsumable();
     }
   });
+
   function releaseFireBtn(e, cancelled) {
     e.preventDefault(); e.stopPropagation();
-    btnFire.classList.remove('pressed');
-    if (fireBtnHoldInterval) { clearInterval(fireBtnHoldInterval); fireBtnHoldInterval = null; }
-    document.getElementById('thrust-charge').style.display = 'none';
-    if (!cancelled && fireBtnDownTime > 0 && getActiveAimMode() === 'knife') {
-      const held = performance.now() - fireBtnDownTime;
-      performKnifeAttack(held >= TOUCH_AIM_PATCH.knifeAim.thrustHoldMinMs ? 'thrust' : 'slash', null);
+    try {
+      if (!cancelled && fireBtnDownTime > 0 && getActiveAimMode() === 'knife') {
+        const held = performance.now() - fireBtnDownTime;
+        performKnifeAttack(held >= TOUCH_AIM_PATCH.knifeAim.thrustHoldMinMs ? 'thrust' : 'slash', null);
+      }
+    } finally {
+      btnFire.classList.remove('pressed');
+      if (fireBtnHoldInterval) { clearInterval(fireBtnHoldInterval); fireBtnHoldInterval = null; }
+      document.getElementById('thrust-charge').style.display = 'none';
+      fireBtnDownTime = 0;
     }
-    fireBtnDownTime = 0;
   }
   btnFire.addEventListener('pointerup', (e) => releaseFireBtn(e, false));
   btnFire.addEventListener('pointercancel', (e) => releaseFireBtn(e, true));
+  btnFire.addEventListener('pointerleave', (e) => releaseFireBtn(e, true));
 
   document.getElementById('btn_reload_clear').addEventListener('click', (e) => { e.stopPropagation(); reloadOrClearOrExtract(); });
   document.getElementById('btn-melee').addEventListener('click', (e) => { e.stopPropagation(); performShove(); });
@@ -1930,14 +2072,19 @@
   document.getElementById('close-status').addEventListener('click', () => { document.getElementById('status-panel').style.display = 'none'; });
   document.getElementById('close-inv').addEventListener('click', () => { document.getElementById('inventory-panel').style.display = 'none'; });
 
-  // 상단 버튼
+  document.getElementById('btn-debug').addEventListener('click', (e) => {
+    e.stopPropagation();
+    debugVisible = !debugVisible;
+    e.target.textContent = debugVisible ? '디버그:ON' : '디버그:OFF';
+    e.target.classList.toggle('active', debugVisible);
+    updateTouchDebug();
+  });
   document.getElementById('btn-direct-only').addEventListener('click', (e) => {
     e.stopPropagation();
     touchKnifeDirectOnly = !touchKnifeDirectOnly;
     e.target.textContent = touchKnifeDirectOnly ? '직접칼:ON' : '직접칼:OFF';
     e.target.classList.toggle('active', touchKnifeDirectOnly);
     updateAimAndViewmodels();
-    showToast(touchKnifeDirectOnly ? '칼 모드에서 정면 칼질 버튼 숨김 (화면 터치 전용)' : '칼 모드 보조 정면 칼질 버튼 표시');
   });
   document.getElementById('btn-mute').addEventListener('click', (e) => {
     e.stopPropagation();
@@ -1968,6 +2115,7 @@
   });
 
   function selectQuickslot(idx) {
+    resetAllCanvasPointers(false);
     activeSlot = idx;
     document.querySelectorAll('.qs-btn').forEach((b, i) => b.classList.toggle('active', i === idx));
     updateAimAndViewmodels();
@@ -2012,19 +2160,28 @@
     player.maskOn = !player.maskOn;
     document.getElementById('gasmask-overlay').classList.toggle('active', player.maskOn);
     updateCameraHorizontalFov(player.maskOn ? MASK_HFOV_DEG : NORMAL_HFOV_DEG);
+    resetAllCanvasPointers(false);
     showToast(player.maskOn ? 'MOPP-4 방독면 착용 (비말 차단 · 시야/스태미나 패널티)' : 'MOPP-4 방독면 해제');
   }
 
   function toggleStatusPanel() {
     const el = document.getElementById('status-panel');
-    el.style.display = (el.style.display === 'block') ? 'none' : 'block';
-    if (el.style.display === 'block') renderStatusPanel();
+    const opening = el.style.display !== 'block';
+    el.style.display = opening ? 'block' : 'none';
+    if (opening) {
+      resetAllCanvasPointers(false);
+      renderStatusPanel();
+    }
   }
 
   function toggleInventory() {
     const el = document.getElementById('inventory-panel');
-    el.style.display = (el.style.display === 'block') ? 'none' : 'block';
-    if (el.style.display === 'block') renderInventoryPanel();
+    const opening = el.style.display !== 'block';
+    el.style.display = opening ? 'block' : 'none';
+    if (opening) {
+      resetAllCanvasPointers(false);
+      renderInventoryPanel();
+    }
   }
 
   function renderStatusPanel() {
@@ -2056,7 +2213,7 @@
       btn.onclick = () => {
         if (def.type === 'gun') selectQuickslot(0);
         else if (def.type === 'knife') { activeKnifeId = it.id; quickslots[1].itemId = it.id; refreshQuickslotLabels(); selectQuickslot(1); }
-        else { quickslots[activeSlot]; consumeInventoryItem(it.id); if (def.thirst) player.thirst = Math.min(100, player.thirst + def.thirst); if (def.hunger) player.hunger = Math.min(100, player.hunger + def.hunger); showToast(`${def.name} 사용`); }
+        else { consumeInventoryItem(it.id); if (def.thirst) player.thirst = Math.min(100, player.thirst + def.thirst); if (def.hunger) player.hunger = Math.min(100, player.hunger + def.hunger); showToast(`${def.name} 사용`); }
         renderInventoryPanel();
         refreshQuickslotLabels();
       };
@@ -2077,12 +2234,11 @@
   /* ==================== 고정 타임스텝 시뮬레이션 ==================== */
   function fixedStep(dt) {
     if (!gameActive || player.dead) return;
+    sweepOrphanPointers();
 
-    // 문 애니메이션
     doorState.angle += (doorState.targetAngle - doorState.angle) * Math.min(1, dt * 10);
     doorPivot.rotation.y = doorState.angle;
 
-    // 플레이어 이동
     const moveFwd = (keys.w ? 1 : 0) - (keys.s ? 1 : 0);
     const moveSide = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
     const sprinting = keys.shift && moveFwd > 0 && player.stamina > 5 && !player.grabbedBy;
@@ -2103,7 +2259,6 @@
       player.stamina = Math.min(100, player.stamina + (player.maskOn ? 7 : 13) * dt);
     }
 
-    // 생체 수치 & 지혈대 타이머
     player.hunger = Math.max(0, player.hunger - 0.04 * dt);
     player.thirst = Math.max(0, player.thirst - 0.06 * dt);
     player.heat = THREE.MathUtils.clamp(player.heat + (player.maskOn ? 0.015 : -0.008) * dt, 36.5, 39.5);
@@ -2114,14 +2269,12 @@
       player.tourniquetTimer = Math.max(0, player.tourniquetTimer - dt);
       if (player.tourniquetTimer === 0 && !player.tourniquetActive) {
         player.dead = true;
+        resetAllCanvasPointers(false);
         showToast('20초 지혈 실패 — 급성 감염으로 사망했습니다.');
       }
     }
-    if (player.amputationTimer > 0) {
-      player.amputationTimer = Math.max(0, player.amputationTimer - dt * SIM_TIME_SCALE);
-    }
+    if (player.amputationTimer > 0) player.amputationTimer = Math.max(0, player.amputationTimer - dt * SIM_TIME_SCALE);
 
-    // 총기/칼 쿨다운 & 고장 해제 / 빼내기
     if (pistolState.fireCooldown > 0) pistolState.fireCooldown = Math.max(0, pistolState.fireCooldown - dt);
     if (pistolState.heat > 0) pistolState.heat = Math.max(0, pistolState.heat - 0.05 * dt);
     if (pistolState.recoil > 0) pistolState.recoil = Math.max(0, pistolState.recoil - dt * 7);
@@ -2156,7 +2309,6 @@
       }
     });
 
-    // 좀비 AI, 군집 분리, 붙잡기(0.58m) vs 물기(0.44m)
     const grabCfg = MELEE_REACH_PATCH.zombieAttacks.grab;
     const biteCfg = MELEE_REACH_PATCH.zombieAttacks.bite;
     if (player.grabbedBy && (player.grabbedBy.state === 'DEAD' || isSeparatedByClosedDoor(player.pos.x, player.grabbedBy.root.position.x))) {
@@ -2190,7 +2342,6 @@
 
       if (z.state === 'CHASE' || z.state === 'CRAWLING') {
         if (blockedByDoor) {
-          // 닫힌 문 앞에서 긁는 소리만 냄 (관통 불가)
           z.scratchTimer -= dt;
           if (z.scratchTimer <= 0 && distCenter < 9) {
             z.scratchTimer = 1.6 + Math.random();
@@ -2199,7 +2350,6 @@
           continue;
         }
 
-        // 군집 분리
         let sepX = 0, sepZ = 0;
         for (let j = 0; j < zombies.length; j++) {
           if (i === j || zombies[j].state === 'DEAD') continue;
@@ -2223,19 +2373,15 @@
           moveEntityWithWalls(z.root.position, (nx * spd + sepX) * dt, (nz * spd + sepZ) * dt, z.radius);
         }
 
-        // 붙잡기(0.58m) → 물기 거리로 끌어당김 → 물기(0.44m)
         const pEye = new THREE.Vector3(player.pos.x, EYE_HEIGHT - 0.15, player.pos.z);
         const zHead = new THREE.Vector3(z.root.position.x, z.state === 'CRAWLING' ? 0.35 : 1.45, z.root.position.z);
         const losOk = hasClearLOS(pEye, zHead);
 
-        if (losOk && dSurf <= grabCfg.surfaceReachM && !player.grabbedBy) {
-          player.grabbedBy = z;
-        }
+        if (losOk && dSurf <= grabCfg.surfaceReachM && !player.grabbedBy) player.grabbedBy = z;
         if (player.grabbedBy === z) {
           if (dSurf > grabCfg.surfaceReachM + 0.25) {
             player.grabbedBy = null;
           } else if (dSurf > biteCfg.surfaceReachM) {
-            // 플레이어를 물기 거리로 끌어당김
             moveEntityWithWalls(player.pos, -nx * grabCfg.pullTowardBiteSpeedMps * dt, -nz * grabCfg.pullTowardBiteSpeedMps * dt, player.radius);
           }
         }
@@ -2246,13 +2392,11 @@
       }
     }
 
-    // 스파크 수명
     for (let i = sparks.length - 1; i >= 0; i--) {
       sparks[i].life -= dt;
       if (sparks[i].life <= 0) { scene.remove(sparks[i].mesh); sparks.splice(i, 1); }
     }
 
-    // 엿듣기 배너
     if (listenTimer > 0) {
       listenTimer -= dt;
       if (listenTimer <= 0) document.getElementById('listen-indicator').style.display = 'none';
@@ -2265,11 +2409,9 @@
     camera.rotation.y = player.yaw;
     camera.rotation.x = player.pitch;
 
-    // 권총 반동 애니메이션
     gunViewModel.position.set(0.22, -0.22 + pistolState.recoil * 0.03, -0.44 + pistolState.recoil * 0.06);
     gunViewModel.rotation.x = pistolState.recoil * 0.24;
 
-    // 칼 뷰모델 방향 추종 + 베기/찌르기 애니메이션
     const activeId = getActiveItemId();
     if (activeId === 'kitchen_knife' || activeId === 'sashimi_knife') {
       const ks = ownedKnives[activeId];
@@ -2280,21 +2422,15 @@
       if (ks.animType) {
         const p = Math.sin((ks.animTime / ks.animDur) * Math.PI);
         if (ks.animType === 'slash') {
-          ox -= p * 0.24;
-          oz -= p * 0.14;
-          ry += p * 0.65;
-          rz += p * 0.55;
+          ox -= p * 0.24; oz -= p * 0.14; ry += p * 0.65; rz += p * 0.55;
         } else {
-          oz -= p * 0.28;
-          oy += p * 0.04;
-          rx -= p * 0.15;
+          oz -= p * 0.28; oy += p * 0.04; rx -= p * 0.15;
         }
       }
       vm.position.set(ox, oy, oz);
       vm.rotation.set(rx, ry, rz);
     }
 
-    // 갈증/허기 가장자리 블러
     const lowVital = Math.min(player.hunger, player.thirst);
     const blurEl = document.getElementById('vitals-blur');
     if (lowVital < 40) {
@@ -2305,7 +2441,6 @@
     }
     document.getElementById('mask-fog').style.opacity = player.maskOn ? (0.35 + (player.heat - 36.5) * 0.25) : 0;
 
-    // 경고 배너
     document.getElementById('grab-alert').style.display = player.grabbedBy ? 'block' : 'none';
     const tqEl = document.getElementById('tourniquet-alert');
     const tqBtn = document.getElementById('btn-tourniquet');
@@ -2318,13 +2453,11 @@
       tqBtn.classList.remove('urgent');
     }
 
-    // 상호작용 프롬프트
     const near = findNearbyInteractable();
     const ipEl = document.getElementById('interact-prompt');
     if (near) { ipEl.style.display = 'block'; ipEl.textContent = near.label; }
     else ipEl.style.display = 'none';
 
-    // 무기 HUD
     const hud = document.getElementById('hud_weapon_status');
     const mode = getActiveAimMode();
     const aliveCnt = zombies.filter(z => z.state !== 'DEAD').length;
@@ -2341,7 +2474,7 @@
       hud.innerHTML = `
         <div class="title">${cfg.name} (${Math.round(rCfg.bladeLengthM * 100)}cm) [터치 직접 공격]</div>
         <div class="sub">사거리: 베기 ${rCfg.slashSurfaceReachM}m / 찌르기 ${rCfg.thrustSurfaceReachM}m</div>
-        <div class="${ks.stuckInZombie || ks.broken ? 'crit' : 'sub'}">내구도: ${ks.durability.toFixed(0)}/${ks.maxDurability} ${ks.stuckInZombie ? '· 뼈에 끼임(EXTRACT)' : ks.broken ? '· 파손' : '· 화면 탭=베기 / 0.24초=찌르기'}</div>
+        <div class="${ks.stuckInZombie || ks.broken ? 'crit' : 'sub'}">내구도: ${ks.durability.toFixed(0)}/${ks.maxDurability} ${ks.stuckInZombie ? '· 뼈에 끼임(EXTRACT)' : ks.broken ? '· 파손' : '· 탭=베기 / 0.24초=찌르기'}</div>
       `;
     } else {
       hud.innerHTML = `
@@ -2371,6 +2504,7 @@
   window.addEventListener('resize', () => {
     renderer.setSize(window.innerWidth, window.innerHeight);
     updateCameraHorizontalFov(player.maskOn ? MASK_HFOV_DEG : NORMAL_HFOV_DEG);
+    resetAllCanvasPointers(false);
   });
 
   document.getElementById('start-btn').addEventListener('click', () => {
@@ -2379,7 +2513,7 @@
     ensureAudio();
     refreshQuickslotLabels();
     updateAimAndViewmodels();
-    // 데스크톱 마우스 환경이면 Pointer Lock 시도, 태블릿/실패 시 무시
+    updateTouchDebug();
     try {
       const p = renderer.domElement.requestPointerLock && renderer.domElement.requestPointerLock();
       if (p && typeof p.catch === 'function') p.catch(() => {});
@@ -2388,6 +2522,7 @@
 
   refreshQuickslotLabels();
   updateAimAndViewmodels();
+  updateTouchDebug();
   requestAnimationFrame(animate);
 })();
 </script>
